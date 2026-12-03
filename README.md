@@ -97,7 +97,7 @@ npm ci
 npm run build    # src/ -> index.html (fails over 50 KB)
 npm test         # unit tests (assets, level generator, path finding), plain Node
 npm run smoke    # headless Chrome/Edge: play-through, hunt/caught/retry, touch + gamepad, next level,
-                 # generated levels, drone occlusion, seeds, HUD size
+                 # generated levels, drone occlusion, PWA offline reload, seeds, HUD size
 node scripts/bench.mjs [a.html b.html]   # compare frame times of builds
 ```
 

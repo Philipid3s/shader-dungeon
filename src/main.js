@@ -228,6 +228,18 @@ function hum() {
   setHum(playing ? (hunting ? 0.45 : 0.3) / (1 + d * d * 0.12) : 0, right * 0.8, hunting ? 1.5 : bot1.mode === 'search' ? 1.2 : 1);
 }
 
+// Optional PWA (offline cache, install): only when served over http(s) and the
+// build's sw.js / manifest sit next to index.html. From file:// nothing happens.
+if (/^https?:$/.test(location.protocol) && 'serviceWorker' in navigator) {
+  fetch('manifest.webmanifest', { method: 'HEAD' }).then((r) => {
+    if (!r.ok) return;
+    const link = document.createElement('link');
+    link.rel = 'manifest'; link.href = 'manifest.webmanifest';
+    document.head.appendChild(link);
+    navigator.serviceWorker.register('sw.js').catch(() => {});
+  }).catch(() => {});
+}
+
 // Exact byte size of the built index.html, injected by scripts/build.mjs.
 const fileSize = typeof __SIZE__ !== 'undefined' ? __SIZE__ : 'dev build';
 

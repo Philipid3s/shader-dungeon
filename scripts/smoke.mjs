@@ -8,6 +8,7 @@
  * - checks the drone: visible in the pillar hall, hidden behind a wall (depth integration)
  * - checks the hunt: a drone in view spots the player, catches them, and the level restarts
  * - checks touch (virtual stick via CDP touch events) and gamepad (mocked navigator.getGamepads)
+ * - checks the PWA: manifest + icons served, service worker installs, game reloads offline
  * - checks seeds: same seed -> identical frame and asset hashes, other seed -> different
  * - checks the HUD byte size against the file on disk, and the 50 KB budget
  * - writes screenshots to shots/ (gitignored)
@@ -166,6 +167,35 @@ try {
     if (!t.ui) problems.push('touch controls not shown after a touch');
     if (!(t.x > 2)) problems.push('touch stick did not move the player');
     await tp.screenshot({ path: path.join(shots, '05d-touch.png') });
+    await ctx.close();
+  }
+
+  // 5e) PWA: manifest linked, icons load, service worker controls the page, offline reload works
+  {
+    const ctx = await browser.newContext({ viewport: { width: 640, height: 360 } });
+    const pw = await ctx.newPage();
+    pw.on('pageerror', (e) => problems.push(`pwa pageerror: ${e}`));
+    await pw.goto(`${base}?scale=0.25&peaceful=1`, { waitUntil: 'load' });
+    const sw = await pw.evaluate(() => Promise.race([
+      navigator.serviceWorker.ready.then((r) => !!r.active),
+      new Promise((r) => setTimeout(() => r(false), 10000))]));
+    const man = await pw.evaluate(async () => {
+      const link = document.querySelector('link[rel=manifest]');
+      if (!link) return null;
+      const m = await (await fetch(link.href)).json();
+      const icons = await Promise.all(m.icons.map(async (i) => (await fetch(i.src)).headers.get('content-type')));
+      return { name: m.name, icons };
+    });
+    log('pwa: service worker active', sw, 'manifest', JSON.stringify(man));
+    if (!sw) problems.push('service worker did not activate');
+    if (!man || man.icons.some((t) => t !== 'image/png')) problems.push('manifest or icons missing');
+    await pw.reload({ waitUntil: 'load' });                     // now controlled by the worker
+    await ctx.setOffline(true);
+    await pw.goto(`${base}?scale=0.25&peaceful=1&level=2`, { waitUntil: 'load' }).catch((e) => problems.push(`offline navigation failed: ${e.message.split('\n')[0]}`));
+    const off = await pw.waitForFunction(() => window.dungeon && window.dungeon.fps > 0, null, { timeout: 15000 })
+      .then(() => pw.evaluate(() => ({ level: window.dungeon.level.n, ...window.dungeon.sample() }))).catch(() => null);
+    log('pwa: offline reload ->', JSON.stringify(off));
+    if (!off || off.level !== 2 || off.mean < 3) problems.push('game did not load offline from the service worker cache');
     await ctx.close();
   }
 
