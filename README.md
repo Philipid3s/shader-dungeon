@@ -14,9 +14,13 @@ in git history (`0c542f4`).
 
 ## Play
 
-- Open `index.html` in a desktop browser with WebGL2 (Chrome, Edge, Firefox, Safari 15+).
+- Play it at **https://philipid3s.github.io/shader-dungeon/**, or open `index.html` in any browser with
+  WebGL2 (Chrome, Edge, Firefox, Safari 15+), on desktop or mobile.
 - Click to start (pointer lock, sound on). `WASD` move, mouse look, `←` `→` turn, `Shift` run,
   `F` dim/light the torch.
+- **Touch:** drag on the left half for a virtual stick, drag on the right half to look, RUN and
+  TORCH buttons. **Gamepad:** left stick move, right stick look, A or RT run, Y or X torch,
+  Start or A to begin.
 - Goal: find the glowing rune (exit). Each exit leads to the next level: level 0 is the hand-made
   map, then levels are generated from the seed and grow up to 41×39 cells.
 - **The drone hunts you.** It wanders the corridors until it sees you (line of sight: 7.5 cells
@@ -49,6 +53,7 @@ src/map.js          hand-made level 0, level loading, BFS path finding
 src/drone.js        drone state machine (patrol / hunt / search), senses, BFS movement
 src/sdf.js          bakes the level's 2D wall distance field (shadows, AO) per level
 src/gpu.js          WebGL2 program/texture helpers
+src/input.js        keyboard + mouse, touch (virtual stick, look drag, buttons), gamepad -> one command
 src/gen/level.js    seeded level generator: maze + braiding + pillar halls + moss, exit = farthest cell
 src/gen/util.js     mulberry32 PRNG, lattice hash, tileable value noise / fBm / Voronoi, FNV hash
 src/gen/tex.js      flagstone floor (tileable Voronoi + fBm, mortar mask in alpha), riveted metal
@@ -86,7 +91,8 @@ The map strings also drive circle-vs-cell collisions in JS, so what you see is w
 npm ci
 npm run build    # src/ -> index.html (fails over 50 KB)
 npm test         # unit tests (assets, level generator, path finding), plain Node
-npm run smoke    # headless Chrome/Edge: play-through, next level, generated levels, drone occlusion, seeds, HUD size
+npm run smoke    # headless Chrome/Edge: play-through, hunt/caught/retry, touch + gamepad, next level,
+                 # generated levels, drone occlusion, seeds, HUD size
 node scripts/bench.mjs [a.html b.html]   # compare frame times of builds
 ```
 
@@ -107,7 +113,6 @@ Build and deployment → Source: GitHub Actions**. Any other static host works t
 ## Scope
 
 In: hand-made level 0 plus endless seeded levels, DDA-traced walls, torch light with flicker and soft shadows, fog, seeded
-procedural textures, mesh and audio, a hunting drone with sight/hearing (stealth with the torch), timer and best times, WASD + mouse with grid
-collisions, adaptive resolution, FPS and size HUD.
+procedural textures, mesh and audio, a hunting drone with sight/hearing (stealth with the torch), timer and best times, keyboard + mouse, touch and gamepad controls with grid collisions, adaptive resolution, FPS and size HUD.
 
 Out for now: combat, inventory, WebGPU.

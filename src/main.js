@@ -8,6 +8,7 @@ import { mulberry32, fnv } from './gen/util.js';
 import { floorTex, FLOOR_N, FLOOR_TILE, metalTex, METAL_N } from './gen/tex.js';
 import { drone as droneMesh, DRONE_STRIDE } from './gen/geo.js';
 import { bakeSdf } from './sdf.js';
+import { createInput } from './input.js';
 import { startAudio, audioState, footstep, chime, alert, setHum } from './gen/audio.js';
 
 // ---------------------------------------------------------------------------
@@ -103,34 +104,24 @@ resize();
 // ---------------------------------------------------------------------------
 // Input
 // ---------------------------------------------------------------------------
-const keys = new Set();
 let playing = false, won = false, caught = false;
 const $ = (id) => document.getElementById(id);
 const gate = $('gate'), win = $('win'), winText = $('winText'), caughtBox = $('caught');
-addEventListener('keydown', (e) => {
-  keys.add(e.code);
-  if (e.code.startsWith('Arrow')) e.preventDefault();
-  if (e.code === 'KeyF' && !e.repeat && playing) player.torchLit = !player.torchLit;
-});
-addEventListener('keyup', (e) => keys.delete(e.code));
-addEventListener('blur', () => keys.clear());
+const input = createInput(canvas, { onStart: () => startPlay(), isPlaying: () => playing });
 function startPlay() {
   gate.classList.add('hidden'); win.classList.add('hidden'); caughtBox.classList.add('hidden');
   if (won) { won = false; loadLevel(L.n + 1); }
   if (caught) { caught = false; loadLevel(L.n); }
   playing = true;
   startAudio(seed).catch(() => {});
-  try { const r = canvas.requestPointerLock(); if (r && r.catch) r.catch(() => {}); } catch (_) { /* no pointer lock: arrows still work */ }
+  if (!matchMedia('(pointer: coarse)').matches) {
+    try { const r = canvas.requestPointerLock(); if (r && r.catch) r.catch(() => {}); } catch (_) { /* no pointer lock: arrows still work */ }
+  }
 }
 gate.addEventListener('click', startPlay);
 win.addEventListener('click', startPlay);
 caughtBox.addEventListener('click', startPlay);
 canvas.addEventListener('click', () => { if (playing && document.pointerLockElement !== canvas) startPlay(); });
-addEventListener('mousemove', (e) => {
-  if (document.pointerLockElement !== canvas) return;
-  player.yaw -= e.movementX * 0.0025;
-  player.pitch = Math.max(-1.2, Math.min(1.2, player.pitch - e.movementY * 0.0025));
-});
 
 // Grid collision against the same map: circle vs wall AABB / pillar circle.
 function blocked(x, z) {
@@ -159,23 +150,23 @@ function bestTime(time) {
   } catch (_) { return time; }
 }
 function endRun(box) {
-  playing = false; keys.clear(); player.running = false;
+  playing = false; input.clear(); player.running = false;
   if (document.exitPointerLock) document.exitPointerLock();
   box.classList.remove('hidden');
 }
 
 function update(dt) {
+  const cmd = input.poll(dt);    // every frame: a gamepad Start/A can begin play
   player.running = false;
   if (!playing || won) return;
   runTime += dt;
-  const turn = (keys.has('ArrowRight') ? 1 : 0) - (keys.has('ArrowLeft') ? 1 : 0);
-  player.yaw -= turn * 2.2 * dt;
-  const fwd = (keys.has('KeyW') || keys.has('ArrowUp') ? 1 : 0) - (keys.has('KeyS') || keys.has('ArrowDown') ? 1 : 0);
-  const side = (keys.has('KeyD') ? 1 : 0) - (keys.has('KeyA') ? 1 : 0);
-  const len = Math.hypot(fwd, side);
-  if (!len) return;
-  player.running = keys.has('ShiftLeft') || keys.has('ShiftRight');
-  const speed = (player.running ? 2.6 : 1.5) * dt / len;
+  if (cmd.torch) player.torchLit = !player.torchLit;
+  player.yaw -= cmd.lookX + cmd.turn * 2.2 * dt;
+  player.pitch = Math.max(-1.2, Math.min(1.2, player.pitch - cmd.lookY));
+  const { fwd, side } = cmd, len = Math.hypot(fwd, side);
+  if (len < 0.05) return;
+  player.running = cmd.run;
+  const speed = (player.running ? 2.6 : 1.5) * dt / Math.max(1, len);   // analog sticks: partial speed
   const s = Math.sin(player.yaw), c = Math.cos(player.yaw);
   const dx = (s * fwd - c * side) * speed, dz = (c * fwd + s * side) * speed;
   const x0 = player.x, z0 = player.z;

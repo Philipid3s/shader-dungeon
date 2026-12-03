@@ -7,6 +7,7 @@
  * - plays: start gate, audio starts, walk into a wall, turn, walk a corridor, reach the exit
  * - checks the drone: visible in the pillar hall, hidden behind a wall (depth integration)
  * - checks the hunt: a drone in view spots the player, catches them, and the level restarts
+ * - checks touch (virtual stick via CDP touch events) and gamepad (mocked navigator.getGamepads)
  * - checks seeds: same seed -> identical frame and asset hashes, other seed -> different
  * - checks the HUD byte size against the file on disk, and the 50 KB budget
  * - writes screenshots to shots/ (gitignored)
@@ -119,6 +120,49 @@ try {
   await page.click('#caught');
   const retry = await page.evaluate(() => ({ ...window.dungeon.state, p: { ...window.dungeon.player }, start: window.dungeon.level.start, mode: window.dungeon.drone.mode }));
   if (retry.caught || !retry.playing || retry.p.x !== retry.start[0] || retry.mode !== 'patrol') problems.push(`retry after caught is wrong: ${JSON.stringify(retry)}`);
+
+  // 5c) gamepad: Start begins play, left stick up walks forward (start corridor runs +x)
+  {
+    const gp = await browser.newPage({ viewport: { width: 960, height: 540 } });
+    gp.on('pageerror', (e) => problems.push(`gamepad pageerror: ${e}`));
+    await gp.addInitScript(() => {
+      window.__pad = { connected: true, axes: [0, 0, 0, 0], buttons: Array.from({ length: 17 }, () => ({ pressed: false, value: 0 })) };
+      navigator.getGamepads = () => [window.__pad];
+    });
+    await gp.goto(`${base}?scale=0.25&peaceful=1`, { waitUntil: 'load' });
+    await gp.waitForFunction(() => window.dungeon && window.dungeon.fps > 0, null, { timeout: 30000 });
+    await gp.evaluate(() => { window.__pad.buttons[9].pressed = true; });
+    await gp.waitForFunction(() => window.dungeon.state.playing, null, { timeout: 5000 }).catch(() => problems.push('gamepad Start did not begin play'));
+    await gp.evaluate(() => { window.__pad.buttons[9].pressed = false; window.__pad.axes[1] = -1; });
+    await sleep(1500);
+    const gx = await gp.evaluate(() => { window.__pad.axes[1] = 0; return window.dungeon.player.x; });
+    log(`gamepad: walked to x=${gx.toFixed(2)}`);
+    if (!(gx > 2)) problems.push('gamepad stick did not move the player');
+    await gp.close();
+  }
+
+  // 5d) touch: tap the gate, drag the left-half stick upwards -> walk forward
+  {
+    const ctx = await browser.newContext({ viewport: { width: 800, height: 450 }, hasTouch: true, isMobile: true });
+    const tp = await ctx.newPage();
+    tp.on('pageerror', (e) => problems.push(`touch pageerror: ${e}`));
+    await tp.goto(`${base}?scale=0.25&peaceful=1`, { waitUntil: 'load' });
+    await tp.waitForFunction(() => window.dungeon && window.dungeon.fps > 0, null, { timeout: 30000 });
+    await tp.tap('#gate');
+    await tp.waitForFunction(() => window.dungeon.state.playing, null, { timeout: 5000 }).catch(() => problems.push('tap did not begin play'));
+    const cdp = await ctx.newCDPSession(tp);
+    const touch = (type, pts) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints: pts });
+    await touch('touchStart', [{ x: 150, y: 330 }]);
+    await touch('touchMove', [{ x: 150, y: 260 }]);
+    await sleep(1500);
+    await touch('touchEnd', []);
+    const t = await tp.evaluate(() => ({ x: window.dungeon.player.x, ui: !!document.getElementById('touch') }));
+    log(`touch: UI shown ${t.ui}, walked to x=${t.x.toFixed(2)}`);
+    if (!t.ui) problems.push('touch controls not shown after a touch');
+    if (!(t.x > 2)) problems.push('touch stick did not move the player');
+    await tp.screenshot({ path: path.join(shots, '05d-touch.png') });
+    await ctx.close();
+  }
 
   // 6) seeds: deterministic assets + frame, and the seed really changes them
   const shot = async (seed) => {
