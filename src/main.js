@@ -8,16 +8,17 @@ import { mulberry32, fnv } from './gen/util.js';
 import { floorTex, FLOOR_N, FLOOR_TILE, metalTex, METAL_N } from './gen/tex.js';
 import { drone as droneMesh, DRONE_STRIDE } from './gen/geo.js';
 import { bakeSdf } from './sdf.js';
-import { startAudio, audioState, footstep, chime, setHum } from './gen/audio.js';
+import { startAudio, audioState, footstep, chime, alert, setHum } from './gen/audio.js';
 
 // ---------------------------------------------------------------------------
 // URL options: ?level=N (0 = hand-made map, default; N >= 1 generated),
 // ?seed=N (assets + generated levels, default 42), ?scale=auto|0.1..2,
-// ?x=&z=&yaw=&pitch= start pose (handy for screenshots).
+// ?peaceful=1 (the drone never hunts), ?x=&z=&yaw=&pitch= start pose (screenshots).
 // ---------------------------------------------------------------------------
 const qs = new URLSearchParams(location.search);
 const num = (k, d) => { const v = parseFloat(qs.get(k)); return Number.isFinite(v) ? v : d; };
 const seed = Math.trunc(num('seed', 42)) | 0;
+const peaceful = qs.has('peaceful') && qs.get('peaceful') !== '0';
 const scaleParam = qs.get('scale') || 'auto';
 const autoScale = scaleParam === 'auto';
 let scale = autoScale ? 0.75 : Math.min(2, Math.max(0.1, num('scale', 1)));
@@ -66,8 +67,10 @@ gl.enable(gl.DEPTH_TEST);
 // Level state (per level): map texture, baked SDF, player, drone.
 // ---------------------------------------------------------------------------
 const EYE = 0.5, RADIUS = 0.22, PILLAR = 0.17;
-const player = { x: 0, z: 0, yaw: 0, pitch: 0, bob: 0 };
+const player = { x: 0, z: 0, yaw: 0, pitch: 0, bob: 0, torchLit: true, running: false };
 let L, bot1, mapTex, sdfTex, sdfMs = 0;
+let runTime = 0;        // seconds of play on this attempt
+let torchLevel = 1;     // eases towards 1 (lit) or 0.2 (dimmed)
 
 function loadLevel(n, pose = {}) {
   L = loadLevelData(seed, n);
@@ -79,6 +82,7 @@ function loadLevel(n, pose = {}) {
   each((u) => { gl.uniform2i(u.uMapSize, L.MW, L.MH); gl.uniform3f(u.uExit, L.exit[0], 0, L.exit[1]); });
   Object.assign(player, { x: pose.x ?? L.start[0], z: pose.z ?? L.start[1], yaw: pose.yaw ?? L.startYaw, pitch: pose.pitch ?? 0, bob: 0 });
   bot1 = createDrone(L, seed);
+  runTime = 0; player.torchLit = true; player.running = false;
   const url = new URL(location.href);
   if (n) url.searchParams.set('level', n); else url.searchParams.delete('level');
   for (const k of ['x', 'z', 'yaw', 'pitch']) if (pose[k] === undefined) url.searchParams.delete(k);
@@ -100,20 +104,27 @@ resize();
 // Input
 // ---------------------------------------------------------------------------
 const keys = new Set();
-let playing = false, won = false;
-const gate = document.getElementById('gate'), win = document.getElementById('win'), winText = document.getElementById('winText');
-addEventListener('keydown', (e) => { keys.add(e.code); if (e.code.startsWith('Arrow')) e.preventDefault(); });
+let playing = false, won = false, caught = false;
+const $ = (id) => document.getElementById(id);
+const gate = $('gate'), win = $('win'), winText = $('winText'), caughtBox = $('caught');
+addEventListener('keydown', (e) => {
+  keys.add(e.code);
+  if (e.code.startsWith('Arrow')) e.preventDefault();
+  if (e.code === 'KeyF' && !e.repeat && playing) player.torchLit = !player.torchLit;
+});
 addEventListener('keyup', (e) => keys.delete(e.code));
 addEventListener('blur', () => keys.clear());
 function startPlay() {
-  gate.classList.add('hidden'); win.classList.add('hidden');
+  gate.classList.add('hidden'); win.classList.add('hidden'); caughtBox.classList.add('hidden');
   if (won) { won = false; loadLevel(L.n + 1); }
+  if (caught) { caught = false; loadLevel(L.n); }
   playing = true;
   startAudio(seed).catch(() => {});
   try { const r = canvas.requestPointerLock(); if (r && r.catch) r.catch(() => {}); } catch (_) { /* no pointer lock: arrows still work */ }
 }
 gate.addEventListener('click', startPlay);
 win.addEventListener('click', startPlay);
+caughtBox.addEventListener('click', startPlay);
 canvas.addEventListener('click', () => { if (playing && document.pointerLockElement !== canvas) startPlay(); });
 addEventListener('mousemove', (e) => {
   if (document.pointerLockElement !== canvas) return;
@@ -138,15 +149,33 @@ function blocked(x, z) {
 }
 
 let stride = 0; // distance walked since the last footstep
+// Best time per (seed, level), kept in localStorage when the browser allows it.
+function bestTime(time) {
+  const k = `shader-dungeon:best:${seed}:${L.n}`;
+  try {
+    const prev = parseFloat(localStorage.getItem(k));
+    if (!(prev <= time)) localStorage.setItem(k, String(time));
+    return Number.isFinite(prev) ? Math.min(prev, time) : time;
+  } catch (_) { return time; }
+}
+function endRun(box) {
+  playing = false; keys.clear(); player.running = false;
+  if (document.exitPointerLock) document.exitPointerLock();
+  box.classList.remove('hidden');
+}
+
 function update(dt) {
+  player.running = false;
   if (!playing || won) return;
+  runTime += dt;
   const turn = (keys.has('ArrowRight') ? 1 : 0) - (keys.has('ArrowLeft') ? 1 : 0);
   player.yaw -= turn * 2.2 * dt;
   const fwd = (keys.has('KeyW') || keys.has('ArrowUp') ? 1 : 0) - (keys.has('KeyS') || keys.has('ArrowDown') ? 1 : 0);
   const side = (keys.has('KeyD') ? 1 : 0) - (keys.has('KeyA') ? 1 : 0);
   const len = Math.hypot(fwd, side);
   if (!len) return;
-  const speed = (keys.has('ShiftLeft') || keys.has('ShiftRight') ? 2.6 : 1.5) * dt / len;
+  player.running = keys.has('ShiftLeft') || keys.has('ShiftRight');
+  const speed = (player.running ? 2.6 : 1.5) * dt / len;
   const s = Math.sin(player.yaw), c = Math.cos(player.yaw);
   const dx = (s * fwd - c * side) * speed, dz = (c * fwd + s * side) * speed;
   const x0 = player.x, z0 = player.z;
@@ -156,10 +185,11 @@ function update(dt) {
   if (stride > 0.55) { stride = 0; footstep(); }
   player.bob += dt * 9;
   if (Math.floor(player.x) === Math.floor(L.exit[0]) && Math.floor(player.z) === Math.floor(L.exit[1])) {
-    won = true; playing = false; keys.clear();
-    if (document.exitPointerLock) document.exitPointerLock();
-    winText.textContent = `Level ${L.n} cleared. Click to enter level ${L.n + 1}.`;
-    win.classList.remove('hidden');
+    won = true;
+    const best = bestTime(runTime);
+    winText.textContent = `Level ${L.n} cleared in ${runTime.toFixed(1)} s` +
+      (best < runTime ? ` (best ${best.toFixed(1)} s)` : ' (best time!)') + `. Click to enter level ${L.n + 1}.`;
+    endRun(win);
     chime();
   }
 }
@@ -171,7 +201,7 @@ function render(t, showDrone = true) {
   const s = Math.sin(player.yaw), c = Math.cos(player.yaw);
   const bob = Math.sin(player.bob) * 0.012;
   // Torch held in the right hand, slightly ahead; stays inside the player radius.
-  const flick = 0.82 + 0.1 * Math.sin(t * 11.3) + 0.06 * Math.sin(t * 23.7 + 1.7) + 0.04 * Math.sin(t * 47.1);
+  const flick = (0.82 + 0.1 * Math.sin(t * 11.3) + 0.06 * Math.sin(t * 23.7 + 1.7) + 0.04 * Math.sin(t * 47.1)) * torchLevel;
   const torch = [player.x + s * 0.12 - c * 0.12, EYE - 0.1 + bob * 1.5 + 0.01 * Math.sin(t * 17), player.z + c * 0.12 + s * 0.12];
   each((u) => {
     gl.uniform2f(u.uRes, canvas.width, canvas.height);
@@ -181,6 +211,7 @@ function render(t, showDrone = true) {
     gl.uniform3f(u.uTorch, ...torch);
     gl.uniform1f(u.uFlick, flick);
     gl.uniform3f(u.uDrone, bot1.x, bot1.y, bot1.z);
+    gl.uniform3f(u.uEye, ...bot1.eye);
   });
   gl.useProgram(world.p);
   gl.bindVertexArray(worldVao);
@@ -199,7 +230,8 @@ function render(t, showDrone = true) {
 function hum() {
   const dx = bot1.x - player.x, dz = bot1.z - player.z, d = Math.hypot(dx, dz) || 1;
   const right = (-Math.cos(player.yaw) * dx + Math.sin(player.yaw) * dz) / d;
-  setHum(playing ? 0.3 / (1 + d * d * 0.12) : 0, right * 0.8);
+  const hunting = bot1.mode === 'hunt';
+  setHum(playing ? (hunting ? 0.45 : 0.3) / (1 + d * d * 0.12) : 0, right * 0.8, hunting ? 1.5 : bot1.mode === 'search' ? 1.2 : 1);
 }
 
 // Exact byte size of the built index.html, injected by scripts/build.mjs.
@@ -213,7 +245,10 @@ function frame(now) {
   const dt = Math.min(0.1, (now - last) / 1000); last = now;
   const t = (now - t0) / 1000;
   update(dt);
-  updateDrone(bot1, L, dt, t);
+  torchLevel += ((player.torchLit ? 1 : 0.2) - torchLevel) * Math.min(1, dt * 8);
+  const ev = updateDrone(bot1, L, dt, t, player, playing && !peaceful);
+  if (ev === 'spotted') alert();
+  if (ev === 'caught' && playing) { caught = true; endRun(caughtBox); }
   render(t);
   hum();
   frames++; acc += dt;
@@ -228,7 +263,9 @@ function frame(now) {
     hud.textContent = `FPS ${fps.toFixed(1)}  ${ms.toFixed(1)} ms\n` +
       `render ${canvas.width}x${canvas.height}  scale ${scale.toFixed(2)}${autoScale ? ' (auto)' : ''}\n` +
       `index.html ${fileSize}  seed ${seed}  audio ${audioState()}\n` +
-      `level ${L.n} (${L.MW}x${L.MH})  pos ${player.x.toFixed(2)}, ${player.z.toFixed(2)}`;
+      `level ${L.n} (${L.MW}x${L.MH})  pos ${player.x.toFixed(2)}, ${player.z.toFixed(2)}
+` +
+      `time ${runTime.toFixed(1)} s  torch ${player.torchLit ? 'lit' : 'dim'}  drone ${peaceful ? 'peaceful' : bot1.mode}`;
   }
   requestAnimationFrame(frame);
 }
@@ -249,7 +286,8 @@ function stats(px) {
 window.dungeon = {
   player, seed, blocked,
   get level() { return { n: L.n, w: L.MW, h: L.MH, start: L.start, exit: L.exit, rows: L.rows }; },
-  get drone() { return { x: bot1.x, y: bot1.y, z: bot1.z }; },
+  get drone() { return { x: bot1.x, y: bot1.y, z: bot1.z, mode: bot1.mode }; },
+  get state() { return { playing, won, caught, runTime }; },
   get sdfMs() { return sdfMs; },
   loadLevel, placeDrone: (x, z) => placeDrone(bot1, x, z), pause(v) { paused = v; },
   get fps() { return fps; }, get scale() { return scale; }, get fileSize() { return fileSize; }, get audio() { return audioState(); },

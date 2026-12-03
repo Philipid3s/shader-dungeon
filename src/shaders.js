@@ -16,7 +16,8 @@ uniform vec2 uLook;     // yaw, pitch (radians)
 uniform vec3 uTorch;    // torch light position
 uniform float uFlick;   // torch intensity incl. flicker
 uniform vec3 uExit;     // exit rune position (floor level)
-uniform vec3 uDrone;    // drone position (its eye is a small blue light)
+uniform vec3 uDrone;    // drone position (its eye is a small coloured light)
+uniform vec3 uEye;      // eye colour: blue patrol, amber search, red hunt
 uniform usampler2D uMap;// grid: 0 floor, 1 brick, 2 moss, 3 pillar, 4 exit
 uniform ivec2 uMapSize;
 
@@ -27,7 +28,6 @@ const float NEAR = .02, FAR = 100.;
 const float MAX_VIEW = 26.; // fog makes anything farther invisible: stop the DDA there
 const vec3 TORCH = vec3(1.0, 0.55, 0.22);
 const vec3 RUNE = vec3(0.25, 0.9, 0.8);
-const vec3 EYE = vec3(0.3, 0.6, 1.0);
 const vec3 FOG = vec3(0.012, 0.010, 0.012);
 
 float hash12(vec2 p){vec3 q=fract(vec3(p.xyx)*.1031);q+=dot(q,q.yzx+33.33);return fract((q.x+q.y)*q.z);}
@@ -83,7 +83,7 @@ vec3 shade(vec3 p, vec3 n, vec3 rd, vec3 alb, float spec){
   vec3 Le=uExit+vec3(0,.05,0)-p; float de=length(Le);
   col+=alb*RUNE*max(dot(n,Le/de),0.)*.25/(1.+de*de*3.);
   vec3 Ld=uDrone-vec3(0,.12,0)-p; float dd=length(Ld);
-  col+=alb*EYE*max(dot(n,Ld/max(dd,1e-3)),0.)*.12/(1.+dd*dd*6.);
+  col+=alb*uEye*max(dot(n,Ld/max(dd,1e-3)),0.)*.2/(1.+dd*dd*6.);
   return col;
 }
 
@@ -232,6 +232,6 @@ void main(){
   vec3 alb=texture(uMetal,vUv).rgb*vec3(.6,.75,1.1);
   vec3 col=shade(vP,n,rd,alb,.6);
   col+=alb*vec3(.02,.022,.03);
-  col+=EYE*(pow(vGlow,3.)*(2.5+.8*sin(uTime*5.))+.06);
+  col+=uEye*(pow(vGlow,3.)*(2.5+.8*sin(uTime*5.))+.06);
   fragColor=vec4(post(col,length(vP-uCam)),1);
 }`;

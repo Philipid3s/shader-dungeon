@@ -77,3 +77,16 @@ export function findPath(L, fx, fz, tx, tz) {
   for (let c = end; c !== prev[c]; c = prev[c]) path.push([c % L.MW + 0.5, ((c / L.MW) | 0) + 0.5]);
   return path.reverse();
 }
+
+// Is the straight segment between two points free of walls and pillars?
+// Sampled every 0.1 cells (walls are 1 cell thick, pillars 0.34 wide).
+export function lineOfSight(L, x0, z0, x1, z1) {
+  const len = Math.hypot(x1 - x0, z1 - z0), n = Math.ceil(len / 0.1);
+  for (let i = 1; i < n; i++) {
+    const x = x0 + ((x1 - x0) * i) / n, z = z0 + ((z1 - z0) * i) / n;
+    const cx = Math.floor(x), cz = Math.floor(z), k = L.cellAt(cx, cz);
+    if (k === 1 || k === 2) return false;
+    if (k === 3 && (x - cx - 0.5) ** 2 + (z - cz - 0.5) ** 2 < 0.17 * 0.17) return false;
+  }
+  return true;
+}

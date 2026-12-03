@@ -6,6 +6,7 @@
  * - fails on page errors / console errors / blank frames
  * - plays: start gate, audio starts, walk into a wall, turn, walk a corridor, reach the exit
  * - checks the drone: visible in the pillar hall, hidden behind a wall (depth integration)
+ * - checks the hunt: a drone in view spots the player, catches them, and the level restarts
  * - checks seeds: same seed -> identical frame and asset hashes, other seed -> different
  * - checks the HUD byte size against the file on disk, and the 50 KB budget
  * - writes screenshots to shots/ (gitignored)
@@ -45,8 +46,10 @@ try {
   const page = await browser.newPage({ viewport: { width: 960, height: 540 } });
   page.on('pageerror', (e) => problems.push(`pageerror: ${e}`));
   page.on('console', (m) => { if (m.type() === 'error' && !/favicon/i.test(m.text())) problems.push(`console.error: ${m.text()}`); });
+  // Peaceful by default so the play-through checks are not interrupted by the drone;
+  // the hunt itself is checked separately with &peaceful=0.
   const open = async (q = '') => {
-    await page.goto(`${base}?scale=${scale}${q}`, { waitUntil: 'load' });
+    await page.goto(`${base}?scale=${scale}${/peaceful=/.test(q) ? '' : '&peaceful=1'}${q}`, { waitUntil: 'load' });
     await page.waitForFunction(() => window.dungeon && window.dungeon.fps > 0, null, { timeout: 30000 });
   };
   const hideGate = () => page.evaluate(() => document.getElementById('gate').classList.add('hidden'));
@@ -100,6 +103,22 @@ try {
   const occ = await page.evaluate(() => [window.dungeon.frame(0, true).hash, window.dungeon.frame(0, false).hash]);
   log('drone behind a wall is hidden:', occ[0] === occ[1]);
   if (occ[0] !== occ[1]) problems.push('drone drawn through a wall (depth integration broken)');
+
+  // 5b) the hunt: drone 3 cells ahead in the open hall, lit torch -> spotted, caught, retry
+  await open('&peaceful=0&x=11.5&z=13.5&yaw=1.57');
+  await page.click('#gate');
+  await page.evaluate(() => window.dungeon.placeDrone(14.5, 13.5));
+  await page.waitForFunction(() => window.dungeon.drone.mode === 'hunt', null, { timeout: 5000 })
+    .catch(() => problems.push('drone did not start hunting a lit player in plain view'));
+  await page.screenshot({ path: path.join(shots, '05b-hunted.png') });
+  await page.waitForFunction(() => window.dungeon.state.caught, null, { timeout: 10000 })
+    .catch(() => problems.push('drone did not catch a player standing still'));
+  const caughtShown = await page.evaluate(() => !document.getElementById('caught').classList.contains('hidden'));
+  log('hunt: spotted, caught, overlay shown:', caughtShown);
+  if (!caughtShown) problems.push('caught screen not shown');
+  await page.click('#caught');
+  const retry = await page.evaluate(() => ({ ...window.dungeon.state, p: { ...window.dungeon.player }, start: window.dungeon.level.start, mode: window.dungeon.drone.mode }));
+  if (retry.caught || !retry.playing || retry.p.x !== retry.start[0] || retry.mode !== 'patrol') problems.push(`retry after caught is wrong: ${JSON.stringify(retry)}`);
 
   // 6) seeds: deterministic assets + frame, and the seed really changes them
   const shot = async (seed) => {

@@ -15,14 +15,22 @@ in git history (`0c542f4`).
 ## Play
 
 - Open `index.html` in a desktop browser with WebGL2 (Chrome, Edge, Firefox, Safari 15+).
-- Click to start (pointer lock, sound on). `WASD` move, mouse look, `←` `→` turn, `Shift` run.
+- Click to start (pointer lock, sound on). `WASD` move, mouse look, `←` `→` turn, `Shift` run,
+  `F` dim/light the torch.
 - Goal: find the glowing rune (exit). Each exit leads to the next level: level 0 is the hand-made
-  map, then levels are generated from the seed and grow up to 41×39 cells. A drone wanders the
-  corridors: listen for its hum (stereo-panned, louder when close).
+  map, then levels are generated from the seed and grow up to 41×39 cells.
+- **The drone hunts you.** It wanders the corridors until it sees you (line of sight: 7.5 cells
+  with a lit torch, 2.2 with it dimmed) or hears you run (4.5 cells, even through walls). Then it
+  chases you, faster than you walk but slower than you run. After 3.5 s without contact it searches
+  where it last saw you, then gives up. If it touches you, you restart the level. Its eye shows its
+  state (blue patrol, amber search, red hunt), and its hum is stereo-panned, louder when close and
+  higher-pitched while hunting. Dimming the torch hides you, but you can barely see.
+- Each level has a timer; best times per seed and level are kept in `localStorage`.
 
 | URL option | Effect |
 | --- | --- |
 | `?level=N` (default 0) | 0 = hand-made map; N ≥ 1 = generated level (maze, loops, pillar halls, moss), larger as N grows |
+| `?peaceful=1` | the drone never hunts (explore mode; used by most smoke-test steps) |
 | `?seed=N` (default 42) | seed for everything generated: levels, floor stones, brick tint, drone metal and shape, drone route, footsteps |
 | `?scale=auto` (default) | adaptive render resolution (0.3–1.0) targeting ~40–60 FPS |
 | `?scale=0.5` | fixed render scale (0.1–2); the canvas is upscaled with nearest filtering |
@@ -38,7 +46,7 @@ src/template.html   markup + CSS; the bundled script is inlined here
 src/main.js         input, collisions, level loading, two-pass render loop, HUD, test hook
 src/shaders.js      GLSL: shared chunk + world (fullscreen) and drone (raster) programs
 src/map.js          hand-made level 0, level loading, BFS path finding
-src/drone.js        drone movement along BFS paths between seeded waypoints
+src/drone.js        drone state machine (patrol / hunt / search), senses, BFS movement
 src/sdf.js          bakes the level's 2D wall distance field (shadows, AO) per level
 src/gpu.js          WebGL2 program/texture helpers
 src/gen/level.js    seeded level generator: maze + braiding + pillar halls + moss, exit = farthest cell
@@ -49,7 +57,7 @@ src/gen/audio.js    footsteps, drone hum, win chime: oscillators + seeded noise 
 scripts/build.mjs   esbuild bundle -> index.html (and --check for CI)
 scripts/smoke.mjs   headless browser test     scripts/bench.mjs  frame-time benchmark
 scripts/shot.mjs    fixed-frame screenshot    scripts/chrome.mjs shared headless Chrome launcher
-test/*.test.mjs     Node unit tests: assets, levels (30 seed×level combos), path finding
+test/*.test.mjs     Node unit tests: assets, levels (30 seed×level combos), path finding, drone AI
 ```
 
 `index.html` is a **built file that is committed**, so the repo can be served as is. Edit `src/`,
@@ -99,7 +107,7 @@ Build and deployment → Source: GitHub Actions**. Any other static host works t
 ## Scope
 
 In: hand-made level 0 plus endless seeded levels, DDA-traced walls, torch light with flicker and soft shadows, fog, seeded
-procedural textures, mesh and audio, a patrolling drone (ambient, harmless), WASD + mouse with grid
+procedural textures, mesh and audio, a hunting drone with sight/hearing (stealth with the torch), timer and best times, WASD + mouse with grid
 collisions, adaptive resolution, FPS and size HUD.
 
 Out for now: combat, inventory, WebGPU.

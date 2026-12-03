@@ -52,10 +52,23 @@ export function chime() {
   });
 }
 
+// Alert: two rising square chirps when the drone spots you.
+export function alert() {
+  if (!ctx) return;
+  const t = ctx.currentTime;
+  [0, 0.11].forEach((dt, i) => {
+    const o = ctx.createOscillator(), g = ctx.createGain();
+    o.type = 'square'; o.frequency.setValueAtTime(660 + i * 220, t + dt); o.frequency.exponentialRampToValueAtTime(990 + i * 330, t + dt + 0.08);
+    env(g, t + dt, 0.005, 0.03, 0.6, 0.05, 0.18);
+    o.connect(g); g.connect(master); o.start(t + dt); o.stop(t + dt + 0.12);
+  });
+}
+
 // Drone hum: two detuned low oscillators + noise through an LFO-swept lowpass.
-// Loops forever; setHum(level, pan) is called every frame with the drone's
-// distance-based loudness and its left/right position relative to the player.
-export function setHum(level, pan) {
+// Loops forever; setHum(level, pan, pitch) is called every frame with the
+// drone's distance-based loudness, its left/right position relative to the
+// player, and a pitch factor (1 = calm, higher while it hunts).
+export function setHum(level, pan, pitch = 1) {
   if (!ctx) return;
   if (!hum) {
     const g = ctx.createGain(), p = ctx.createStereoPanner(), lfo = ctx.createOscillator(), lg = ctx.createGain();
@@ -67,9 +80,12 @@ export function setHum(level, pan) {
     o1.connect(f); o2.connect(f); f.connect(g); g.connect(p); p.connect(master);
     g.gain.value = 0;
     [o1, o2, lfo, n].forEach((x) => x.start());
-    hum = { g, p };
+    hum = { g, p, o1, o2, f };
   }
   const t = ctx.currentTime;
   hum.g.gain.setTargetAtTime(level, t, 0.1);
   hum.p.pan.setTargetAtTime(Math.max(-1, Math.min(1, pan)), t, 0.1);
+  hum.o1.frequency.setTargetAtTime(55 * pitch, t, 0.3);
+  hum.o2.frequency.setTargetAtTime(55.7 * pitch, t, 0.3);
+  hum.f.frequency.setTargetAtTime(260 * pitch, t, 0.3);
 }
