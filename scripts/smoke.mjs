@@ -1,19 +1,22 @@
 /**
- * Headless smoke test for index.html.
+ * Headless smoke test for the built index.html (`npm run smoke`).
  *
- * - serves the folder with `python3 -m http.server`
- * - loads the page in Chromium (SwiftShader WebGL2 when no GPU is present)
+ * - serves the repo root with a tiny built-in Node static server
+ * - loads the page in system Chrome / Edge (SwiftShader WebGL2, no GPU needed)
  * - fails on page errors / console errors / blank frames
- * - simulates play: start gate, walk, turn, wall collision
- * - writes screenshots to shots/ (gitignored) and prints FPS + file size
+ * - plays: start gate, audio starts, walk into a wall, turn, walk a corridor, reach the exit
+ * - checks the drone: visible in the pillar hall, hidden behind a wall (depth integration)
+ * - checks seeds: same seed -> identical frame and asset hashes, other seed -> different
+ * - checks the HUD byte size against the file on disk, and the 50 KB budget
+ * - writes screenshots to shots/ (gitignored)
  *
- * Usage: node scripts/smoke.mjs        (SMOKE_PORT, SMOKE_SCALE optional)
- * Needs Playwright reachable from Node (global install or npx cache).
+ * Env: CHROME=/path/to/chrome (else auto-detected), SMOKE_SCALE (default 0.5), SMOKE_PORT (8765)
  */
-import { spawn, execSync } from 'node:child_process';
-import { access, mkdir, readdir, stat } from 'node:fs/promises';
+import { chromium } from 'playwright-core';
+import { createServer } from 'node:http';
+import { existsSync, mkdirSync, readFileSync, statSync } from 'node:fs';
 import path from 'node:path';
-import { fileURLToPath, pathToFileURL } from 'node:url';
+import { fileURLToPath } from 'node:url';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const shots = path.join(root, 'shots');
@@ -21,36 +24,62 @@ const port = Number(process.env.SMOKE_PORT || 8765);
 const scale = process.env.SMOKE_SCALE || '0.5';
 const base = `http://127.0.0.1:${port}/index.html`;
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+const log = (...a) => console.log(...a);
 
-await mkdir(shots, { recursive: true });
-const { size } = await stat(path.join(root, 'index.html'));
-const playwright = await loadPlaywright();
-const server = spawn('python3', ['-m', 'http.server', String(port), '--bind', '127.0.0.1'], { cwd: root, stdio: 'ignore' });
-await waitForServer();
+mkdirSync(shots, { recursive: true });
+const size = statSync(path.join(root, 'index.html')).size;
+
+const TYPES = { '.html': 'text/html; charset=utf-8', '.png': 'image/png', '.js': 'text/javascript', '.json': 'application/json', '.webmanifest': 'application/manifest+json' };
+const server = createServer((req, res) => {
+  const rel = decodeURIComponent(new URL(req.url, base).pathname).replace(/^\/+/, '') || 'index.html';
+  const file = path.resolve(root, rel);
+  if (!file.startsWith(root) || !existsSync(file) || statSync(file).isDirectory()) { res.writeHead(404).end(); return; }
+  res.writeHead(200, { 'content-type': TYPES[path.extname(file)] || 'application/octet-stream' }).end(readFileSync(file));
+});
+await new Promise((r) => server.listen(port, '127.0.0.1', r));
+
+function findChrome() {
+  if (process.env.CHROME) return process.env.CHROME;
+  const pf = process.env.PROGRAMFILES || 'C:\\Program Files', pf86 = process.env['PROGRAMFILES(X86)'] || 'C:\\Program Files (x86)';
+  const local = process.env.LOCALAPPDATA || '';
+  const cands = {
+    win32: [`${pf}\\Google\\Chrome\\Application\\chrome.exe`, `${pf86}\\Google\\Chrome\\Application\\chrome.exe`,
+      `${local}\\Google\\Chrome\\Application\\chrome.exe`, `${pf86}\\Microsoft\\Edge\\Application\\msedge.exe`, `${pf}\\Microsoft\\Edge\\Application\\msedge.exe`],
+    darwin: ['/Applications/Google Chrome.app/Contents/MacOS/Google Chrome', '/Applications/Chromium.app/Contents/MacOS/Chromium'],
+    linux: ['/usr/bin/google-chrome', '/usr/bin/google-chrome-stable', '/usr/bin/chromium', '/usr/bin/chromium-browser'],
+  }[process.platform] || [];
+  const hit = cands.find((p) => existsSync(p));
+  if (!hit) { console.error('No Chrome/Edge found. Set CHROME=/path/to/chrome.'); process.exit(1); }
+  return hit;
+}
 
 const problems = [];
-const log = (...a) => console.log(...a);
 let browser;
 try {
-  const opts = {
-    headless: true,
+  browser = await chromium.launch({
+    executablePath: findChrome(), headless: true,
     args: ['--no-sandbox', '--disable-dev-shm-usage', '--use-gl=angle', '--use-angle=swiftshader',
       '--ignore-gpu-blocklist', '--enable-unsafe-swiftshader'],
-  };
-  if (await exists('/usr/bin/google-chrome')) opts.executablePath = '/usr/bin/google-chrome';
-  browser = await playwright.chromium.launch(opts);
+  });
   const page = await browser.newPage({ viewport: { width: 960, height: 540 } });
   page.on('pageerror', (e) => problems.push(`pageerror: ${e}`));
   page.on('console', (m) => { if (m.type() === 'error' && !/favicon/i.test(m.text())) problems.push(`console.error: ${m.text()}`); });
+  const open = async (q = '') => {
+    await page.goto(`${base}?scale=${scale}${q}`, { waitUntil: 'load' });
+    await page.waitForFunction(() => window.dungeon && window.dungeon.fps > 0, null, { timeout: 30000 });
+  };
+  const hideGate = () => page.evaluate(() => document.getElementById('gate').classList.add('hidden'));
 
-  // 1) start position, gate dismissed
-  await page.goto(`${base}?scale=${scale}`, { waitUntil: 'load' });
-  await page.waitForFunction(() => window.dungeon && /FPS/.test(document.getElementById('hud').textContent), null, { timeout: 30000 });
+  // 1) start position, gate dismissed by a real click -> audio context runs
+  await open();
   await page.click('#gate');
   await page.waitForFunction(() => document.getElementById('gate').classList.contains('hidden'));
   const s1 = await page.evaluate(() => window.dungeon.sample());
   log('frame stats @start:', JSON.stringify(s1));
   if (s1.mean < 3 || s1.std < 2) problems.push(`frame looks blank at start: ${JSON.stringify(s1)}`);
+  await page.waitForFunction(() => window.dungeon.audio === 'running', null, { timeout: 5000 })
+    .catch(() => problems.push('audio context did not start after the click'));
+  log('audio:', await page.evaluate(() => window.dungeon.audio));
   await page.screenshot({ path: path.join(shots, '01-start.png') });
 
   // 2) walk forward into the first wall: must move, must not pass through
@@ -70,30 +99,48 @@ try {
   if (!(p2.z > p1.z + 0.5)) problems.push('player did not move down the side corridor after turning right');
   await page.screenshot({ path: path.join(shots, '03-after-turn.png') });
 
-  // 4) fixed poses for comparable shots: pillar hall + exit rune
-  for (const [name, q] of [['04-pillar-hall', 'x=11.5&z=13.5&yaw=1.57'], ['05-exit-rune', 'x=22.5&z=17.5&yaw=0&pitch=-0.35']]) {
-    await page.goto(`${base}?scale=${scale}&${q}`, { waitUntil: 'load' });
-    await page.waitForFunction(() => window.dungeon && window.dungeon.fps > 0, null, { timeout: 30000 });
-    await page.evaluate(() => document.getElementById('gate').classList.add('hidden'));
+  // 4) fixed poses for comparable shots: pillar hall (with drone) + exit rune
+  for (const [name, q] of [['04-pillar-hall', '&x=11.5&z=13.5&yaw=1.57'], ['05-exit-rune', '&x=22.5&z=17.5&yaw=0&pitch=-0.35']]) {
+    await open(q); await hideGate();
     const s = await page.evaluate(() => window.dungeon.sample());
     log(`frame stats @${name}:`, JSON.stringify(s));
     if (s.mean < 3 || s.std < 2) problems.push(`frame looks blank at ${name}`);
     await page.screenshot({ path: path.join(shots, `${name}.png`) });
   }
 
-  // 5) reaching the exit cell shows the win screen
-  await page.goto(`${base}?scale=${scale}&x=22.5&z=19.5&yaw=0`, { waitUntil: 'load' });
-  await page.waitForFunction(() => window.dungeon && window.dungeon.fps > 0, null, { timeout: 30000 });
+  // 5) drone: drawn when in view, hidden by the depth written by the world pass
+  await open('&x=11.5&z=13.5&yaw=1.57'); await hideGate();
+  const vis = await page.evaluate(() => [window.dungeon.frame(0, true).hash, window.dungeon.frame(0, false).hash]);
+  log('drone in view changes the frame:', vis[0] !== vis[1]);
+  if (vis[0] === vis[1]) problems.push('drone not visible in the pillar hall');
+  await open('&x=7.5&z=13.5&yaw=1.57'); await hideGate();     // wall at x=8 between player and drone
+  const occ = await page.evaluate(() => [window.dungeon.frame(0, true).hash, window.dungeon.frame(0, false).hash]);
+  log('drone behind a wall is hidden:', occ[0] === occ[1]);
+  if (occ[0] !== occ[1]) problems.push('drone drawn through a wall (depth integration broken)');
+
+  // 6) seeds: deterministic assets + frame, and the seed really changes them
+  const shot = async (seed) => {
+    await open(`&seed=${seed}&x=11.5&z=13.5&yaw=1.57&pitch=-0.3`); await hideGate();
+    return page.evaluate(() => ({ frame: window.dungeon.frame(1).hash, assets: window.dungeon.hashes(), seed: window.dungeon.seed }));
+  };
+  const a1 = await shot(42), a2 = await shot(42), b = await shot(7), z0 = await shot(0);
+  log('seed 42:', JSON.stringify(a1), '\nseed 7:', JSON.stringify(b));
+  if (JSON.stringify(a1) !== JSON.stringify(a2)) problems.push('seed 42 twice gave different results');
+  for (const k of Object.keys(a1.assets)) if (a1.assets[k] === b.assets[k]) problems.push(`seed 7 did not change asset ${k}`);
+  if (a1.frame === b.frame) problems.push('seed 7 did not change the rendered frame');
+  if (z0.seed !== 0) problems.push(`?seed=0 was read as ${z0.seed}`);
+
+  // 7) reaching the exit cell shows the win screen
+  await open('&x=22.5&z=19.5&yaw=0');
   await page.click('#gate');
   await page.keyboard.down('KeyW'); await sleep(2000); await page.keyboard.up('KeyW');
   const won = await page.evaluate(() => !document.getElementById('win').classList.contains('hidden'));
   log('exit reached -> win screen:', won);
   if (!won) problems.push('win screen not shown after walking onto the exit');
   await page.screenshot({ path: path.join(shots, '06-win.png') });
-  await page.goto(`${base}?scale=${scale}&x=11.5&z=13.5&yaw=1.57`, { waitUntil: 'load' });
-  await page.waitForFunction(() => window.dungeon && window.dungeon.fps > 0, null, { timeout: 30000 });
 
-  // 6) FPS after a few seconds at the fixed scale
+  // 8) FPS after a few seconds at the fixed scale, HUD size == disk size
+  await open('&x=11.5&z=13.5&yaw=1.57');
   await sleep(4000);
   const hud = await page.evaluate(() => document.getElementById('hud').textContent);
   const fps = await page.evaluate(() => window.dungeon.fps);
@@ -101,36 +148,13 @@ try {
   log(`FPS (scale ${scale}, headless SwiftShader): ${fps.toFixed(1)}`);
   log(`index.html on disk: ${size} bytes (limit 51200)`);
   if (size > 50 * 1024) problems.push(`index.html too big: ${size} B`);
-  if (!new RegExp(`${size} B`).test(hud)) problems.push('HUD file size does not match disk size');
+  if (!hud.includes(`index.html ${size} B`)) problems.push('HUD file size does not match disk size (rebuild? CRLF checkout?)');
 } catch (e) {
-  problems.push(String(e));
+  problems.push(String(e && e.stack || e));
 } finally {
   if (browser) await Promise.race([browser.close(), sleep(5000)]).catch(() => {});
-  server.kill();
+  server.close();
 }
 
 if (problems.length) { console.error('SMOKE FAILED:\n- ' + problems.join('\n- ')); process.exitCode = 1; }
 else log('SMOKE PASSED (screenshots in shots/)');
-
-async function exists(p) { try { await access(p); return true; } catch { return false; } }
-async function waitForServer() {
-  for (let i = 0; i < 50; i++) {
-    try { const r = await fetch(base); if (r.ok) return; } catch { /* not up yet */ }
-    await sleep(100);
-  }
-  throw new Error('http.server did not start');
-}
-async function loadPlaywright() {
-  for (const name of ['playwright', 'playwright-core']) { try { return await import(name); } catch { /* next */ } }
-  const roots = [];
-  try { roots.push(execSync('npm root -g', { encoding: 'utf8' }).trim()); } catch { /* ignore */ }
-  roots.push(path.join(process.env.HOME || '', '.npm/_npx'));
-  for (const dir of roots) {
-    for (const cand of [path.join(dir, 'playwright'), ...(await subdirs(dir)).map((d) => path.join(dir, d, 'node_modules', 'playwright'))]) {
-      if (await exists(path.join(cand, 'index.js'))) return import(pathToFileURL(path.join(cand, 'index.js')).href);
-    }
-  }
-  console.error('Playwright not found. Install it (npm i -g playwright) or run once via npx.');
-  process.exit(1);
-}
-async function subdirs(d) { try { return (await readdir(d, { withFileTypes: true })).filter((e) => e.isDirectory()).map((e) => e.name); } catch { return []; } }

@@ -1,0 +1,27 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Shader Dungeon</title>
+<link rel="icon" href="data:,">
+<!-- Built file: edit src/ and run `npm run build`. -->
+<style>
+html,body{margin:0;height:100%;background:#000;overflow:hidden;font:13px/1.4 ui-monospace,Menlo,Consolas,monospace;color:#e8d9b8}
+canvas{position:fixed;inset:0;width:100vw;height:100vh;image-rendering:pixelated;display:block}
+#hud{position:fixed;left:8px;top:8px;padding:4px 8px;background:rgba(0,0,0,.55);border-radius:4px;white-space:pre;pointer-events:none}
+#gate,#win{position:fixed;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;background:rgba(0,0,0,.7);text-align:center;cursor:pointer}
+#gate h1,#win h1{font-size:28px;letter-spacing:4px;color:#ffb35c;margin:0 0 12px}
+.hidden{display:none!important}
+kbd{border:1px solid #806a4a;border-radius:3px;padding:0 4px}
+</style>
+</head>
+<body>
+<canvas id="c"></canvas>
+<div id="hud">loading…</div>
+<div id="gate"><h1>SHADER DUNGEON</h1>
+<div>Find the glowing rune. Something hums in the pillar hall.<br><br><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> move · mouse look · <kbd>←</kbd><kbd>→</kbd> turn · <kbd>Shift</kbd> run<br><br>Click to play (sound on)</div></div>
+<div id="win" class="hidden"><h1>YOU ESCAPED</h1><div>Click to walk again</div></div>
+<script>/*SCRIPT*/</script>
+</body>
+</html>

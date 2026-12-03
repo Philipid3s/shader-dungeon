@@ -1,0 +1,19 @@
+{
+  "name": "shader-dungeon",
+  "version": "0.2.0",
+  "private": true,
+  "type": "module",
+  "description": "A torch-lit WebGL2 dungeon with seeded procedural assets, built into one static index.html.",
+  "license": "MIT",
+  "engines": { "node": ">=20" },
+  "scripts": {
+    "build": "node scripts/build.mjs",
+    "check": "node scripts/build.mjs --check",
+    "test": "node --test \"test/*.test.mjs\"",
+    "smoke": "node scripts/smoke.mjs"
+  },
+  "devDependencies": {
+    "esbuild": "0.28.2",
+    "playwright-core": "1.65.2"
+  }
+}

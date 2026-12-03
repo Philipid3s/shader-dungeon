@@ -5,6 +5,7 @@
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Shader Dungeon</title>
 <link rel="icon" href="data:,">
+<!-- Built file: edit src/ and run `npm run build`. -->
 <style>
 html,body{margin:0;height:100%;background:#000;overflow:hidden;font:13px/1.4 ui-monospace,Menlo,Consolas,monospace;color:#e8d9b8}
 canvas{position:fixed;inset:0;width:100vw;height:100vh;image-rendering:pixelated;display:block}
@@ -19,59 +20,9 @@ kbd{border:1px solid #806a4a;border-radius:3px;padding:0 4px}
 <canvas id="c"></canvas>
 <div id="hud">loading…</div>
 <div id="gate"><h1>SHADER DUNGEON</h1>
-<div>Find the glowing rune.<br><br><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> move · mouse look · <kbd>←</kbd><kbd>→</kbd> turn · <kbd>Shift</kbd> run<br><br>Click to play</div></div>
+<div>Find the glowing rune. Something hums in the pillar hall.<br><br><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> move · mouse look · <kbd>←</kbd><kbd>→</kbd> turn · <kbd>Shift</kbd> run<br><br>Click to play (sound on)</div></div>
 <div id="win" class="hidden"><h1>YOU ESCAPED</h1><div>Click to walk again</div></div>
-<script>
-'use strict';
-// ---------------------------------------------------------------------------
-// Map: one char per cell. Row index = world z, column index = world x.
-// '#' brick wall, 'M' mossy wall, 'o' pillar, '.' floor, 'S' start, 'E' exit.
-// The same array feeds the shader (as an R8UI texture) and JS collisions.
-// ---------------------------------------------------------------------------
-const MAP = [
-'########################',
-'#S...#.......M.........#',
-'#.##.#.#####.M.#######.#',
-'#.#..........M.#.....#.#',
-'#.#.####.###MM.#.o.o.#.#',
-'#...#..#...#...#.....#.#',
-'###.#..###.#.###.o.o.#.#',
-'#...#......#.........#.#',
-'#.#####.####.#########.#',
-'#.....#.#..............#',
-'#####.#.#.##########.###',
-'#.....#...#........#...#',
-'#.#####.###.o..o..o#.#.#',
-'#.......#..........#.#.#',
-'#.#####.#.o..o..o..#.#.#',
-'#.#...#.#..........#.#.#',
-'#.#.#.#.#####.######.#.#',
-'#...#.#.......#......#.#',
-'#.###.#######.#.######.#',
-'#.#.......M...#......#.#',
-'#.#.#####.M.#.######.#.#',
-'#...#.....M.#........#E#',
-'########################'];
-const CODES = { '.': 0, 'S': 0, '#': 1, 'M': 2, 'o': 3, 'E': 4 };
-const MW = MAP[0].length, MH = MAP.length;
-const cells = new Uint8Array(MW * MH);
-let start = [1.5, 1.5], exitPos = [1.5, 1.5];
-for (let z = 0; z < MH; z++) for (let x = 0; x < MW; x++) {
-  const ch = MAP[z][x];
-  cells[z * MW + x] = CODES[ch] ?? 1;
-  if (ch === 'S') start = [x + 0.5, z + 0.5];
-  if (ch === 'E') exitPos = [x + 0.5, z + 0.5];
-}
-const cellAt = (x, z) => (x < 0 || z < 0 || x >= MW || z >= MH) ? 1 : cells[z * MW + x];
-
-// ---------------------------------------------------------------------------
-// Shaders. The vertex shader only emits a fullscreen triangle; everything
-// else (geometry, materials, light, shadows, fog) lives in the fragment shader.
-// ---------------------------------------------------------------------------
-const VS = `#version 300 es
-void main(){vec2 p=vec2((gl_VertexID<<1)&2,gl_VertexID&2);gl_Position=vec4(p*2.-1.,0,1);}`;
-
-const FS = `#version 300 es
+<script>(()=>{var J=["########################","#S...#.......M.........#","#.##.#.#####.M.#######.#","#.#..........M.#.....#.#","#.#.####.###MM.#.o.o.#.#","#...#..#...#...#.....#.#","###.#..###.#.###.o.o.#.#","#...#......#.........#.#","#.#####.####.#########.#","#.....#.#..............#","#####.#.#.##########.###","#.....#...#........#...#","#.#####.###.o..o..o#.#.#","#.......#..........#.#.#","#.#####.#.o..o..o..#.#.#","#.#...#.#..........#.#.#","#.#.#.#.#####.######.#.#","#...#.#.......#......#.#","#.###.#######.#.######.#","#.#.......M...#......#.#","#.#.#####.M.#.######.#.#","#...#.....M.#........#E#","########################"],Ke={".":0,S:0,"#":1,M:2,o:3,E:4},S=J[0].length,O=J.length,W=new Uint8Array(S*O),I=[1.5,1.5],C=[1.5,1.5];for(let e=0;e<O;e++)for(let t=0;t<S;t++){let r=J[e][t];W[e*S+t]=Ke[r]??1,r==="S"&&(I=[t+.5,e+.5]),r==="E"&&(C=[t+.5,e+.5])}var he=(e,t)=>e<0||t<0||e>=S||t>=O?1:W[t*S+e],pe={z:13.5,x0:9.6,x1:18.4,y:.68};var ve=`#version 300 es
 precision highp float;
 precision highp int;
 precision highp usampler2D;
@@ -82,30 +33,102 @@ uniform vec2 uLook;     // yaw, pitch (radians)
 uniform vec3 uTorch;    // torch light position
 uniform float uFlick;   // torch intensity incl. flicker
 uniform vec3 uExit;     // exit rune position (floor level)
+uniform vec3 uDrone;    // drone position (its eye is a small blue light)
 uniform usampler2D uMap;// grid: 0 floor, 1 brick, 2 moss, 3 pillar, 4 exit
 uniform ivec2 uMapSize;
-out vec4 fragColor;
 
 const float CEIL = 1.0;   // ceiling height (cells are 1x1)
 const float PR = 0.17;    // pillar radius
+const float FOCAL = .85;  // ray spread: rd = f + FOCAL*(uv.x*r + uv.y*u)
+const float NEAR = .02, FAR = 100.;
 const vec3 TORCH = vec3(1.0, 0.55, 0.22);
 const vec3 RUNE = vec3(0.25, 0.9, 0.8);
+const vec3 EYE = vec3(0.3, 0.6, 1.0);
 const vec3 FOG = vec3(0.012, 0.010, 0.012);
 
-// ---- helpers ---------------------------------------------------------------
 float hash12(vec2 p){vec3 q=fract(vec3(p.xyx)*.1031);q+=dot(q,q.yzx+33.33);return fract((q.x+q.y)*q.z);}
 float vnoise(vec2 p){vec2 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);
   return mix(mix(hash12(i),hash12(i+vec2(1,0)),f.x),mix(hash12(i+vec2(0,1)),hash12(i+1.),f.x),f.y);}
 float fbm(vec2 p){return .5*vnoise(p)+.3*vnoise(p*2.3+7.1)+.2*vnoise(p*5.1+3.7);}
+
+// Camera basis from yaw/pitch. r is "right" so the view matches the top-down MAP drawing.
+void basis(out vec3 f, out vec3 r, out vec3 u){
+  float cy=cos(uLook.x), sy=sin(uLook.x), cp=cos(uLook.y), sp=sin(uLook.y);
+  f=vec3(cp*sy,sp,cp*cy); r=vec3(-cy,0.,sy); u=cross(r,f);
+}
+// Window depth of a point at view distance z (along f), GL perspective convention.
+float depthOf(float z){
+  float ndc=(FAR+NEAR)/(FAR-NEAR)-2.*FAR*NEAR/((FAR-NEAR)*max(z,NEAR));
+  return clamp(ndc*.5+.5,0.,1.);
+}
 
 uint cellAt(ivec2 c){
   if(any(lessThan(c,ivec2(0)))||any(greaterThanEqual(c,uMapSize))) return 1u;
   return texelFetch(uMap,c,0).r;
 }
 
-// ---- primary visibility: DDA grid traversal (exact, O(cells crossed)) ------
-// Walks the xz grid along the ray. Full-height boxes need no y test; pillars
-// get an analytic ray/circle test inside their cell. t is the 3D ray parameter.
+// SDF of the grid: boxes / pillars in the 3x3 neighbourhood. Walls are full
+// height, so a 2D distance in xz is exact for them.
+float sdWalls(vec3 p){
+  ivec2 c=ivec2(floor(p.xz)); float d=1e3;
+  for(int j=-1;j<=1;j++) for(int i=-1;i<=1;i++){
+    ivec2 q=c+ivec2(i,j); uint k=cellAt(q);
+    vec2 lp=p.xz-(vec2(q)+.5);
+    if(k==1u||k==2u){ vec2 b=abs(lp)-.5; d=min(d,length(max(b,0.))+min(max(b.x,b.y),0.)); }
+    else if(k==3u) d=min(d,length(lp)-PR);
+  }
+  return d;
+}
+
+// Cheap soft shadow: sphere-trace the SDF towards the light, keep the smallest
+// h/t ratio as penumbra estimate. Steps are capped below one cell, so the 3x3
+// neighbourhood in sdWalls is enough not to skip a wall.
+float softShadow(vec3 ro, vec3 rd, float maxT){
+  float res=1., t=.03;
+  for(int i=0;i<20;i++){
+    float h=sdWalls(ro+rd*t);
+    res=min(res,10.*h/t);
+    t+=clamp(h,.03,.3);
+    if(res<.01||t>maxT) break;
+  }
+  return clamp(res,0.,1.);
+}
+
+// Torch (shadowed, Lambert + Blinn), exit rune and drone eye (both unshadowed).
+vec3 shade(vec3 p, vec3 n, vec3 rd, vec3 alb, float spec){
+  vec3 L=uTorch-p; float dl=length(L); vec3 l=L/dl;
+  float att=uFlick/(1.+dl*dl*5.);
+  float diff=max(dot(n,l),0.);
+  float sh=0.;
+  if(diff>0.&&att>.004) sh=softShadow(p+n*.015,l,dl-.05);
+  vec3 h=normalize(l-rd);
+  float sp=pow(max(dot(n,h),0.),24.)*spec;
+  vec3 col=(alb*diff+sp)*TORCH*att*sh*2.4;
+  vec3 Le=uExit+vec3(0,.05,0)-p; float de=length(Le);
+  col+=alb*RUNE*max(dot(n,Le/de),0.)*.25/(1.+de*de*3.);
+  vec3 Ld=uDrone-vec3(0,.12,0)-p; float dd=length(Ld);
+  col+=alb*EYE*max(dot(n,Ld/max(dd,1e-3)),0.)*.12/(1.+dd*dd*6.);
+  return col;
+}
+
+// Distance fog (faintly warmed by the torch), ACES-fit tone map, vignette, gamma, dither.
+vec3 post(vec3 col, float t){
+  vec2 uv=(gl_FragCoord.xy*2.-uRes)/uRes.y;
+  col=mix(col,FOG+TORCH*uFlick*.025/(1.+t*t),1.-exp(-t*.28));
+  col=col*(2.51*col+.03)/(col*(2.43*col+.59)+.14);
+  col*=1.-.35*dot(uv*.6,uv*.6);
+  col=pow(clamp(col,0.,1.),vec3(1./2.2));
+  return col+(hash12(gl_FragCoord.xy+fract(uTime)*91.)-.5)/255.;
+}
+`,xe=`#version 300 es
+void main(){vec2 p=vec2((gl_VertexID<<1)&2,gl_VertexID&2);gl_Position=vec4(p*2.-1.,0,1);}`,ye=ve+`
+uniform sampler2D uFloor; // seeded flagstones: rgb linear albedo, a = mortar mask
+uniform float uFloorTile; // world units per floor texture tile
+uniform vec2 uSeedOff;    // seed-dependent offset for the in-shader brick hash
+out vec4 fragColor;
+
+// Primary visibility: DDA grid traversal (exact, O(cells crossed)). Full-height
+// boxes need no y test; pillars get an analytic ray/circle test in their cell.
 float traceGrid(vec3 ro, vec3 rd, float tMax, out vec3 n, out uint kind){
   vec2 p = ro.xz;
   vec2 d = vec2(abs(rd.x)<1e-5?1e-5:rd.x, abs(rd.z)<1e-5?1e-5:rd.z);
@@ -114,7 +137,7 @@ float traceGrid(vec3 ro, vec3 rd, float tMax, out vec3 n, out uint kind){
   vec2 tDelta = abs(1./d);
   vec2 tSide = (vec2(c) + max(vec2(st),0.) - p) / d;
   float t = 0.; vec2 nn = vec2(0);
-  for(int i=0;i<64;i++){
+  for(int i=0;i<96;i++){
     uint k = cellAt(c);
     if(k==1u||k==2u){ if(i>0){ n=vec3(nn.x,0,nn.y); kind=k; return t; } }
     else if(k==3u){
@@ -130,65 +153,25 @@ float traceGrid(vec3 ro, vec3 rd, float tMax, out vec3 n, out uint kind){
   kind=0u; return 1e9;
 }
 
-// ---- SDF of the grid: boxes / pillars in the 3x3 neighbourhood --------------
-// Walls are full height, so a 2D distance in xz is exact for them.
-float sdWalls(vec3 p){
-  ivec2 c=ivec2(floor(p.xz)); float d=1e3;
-  for(int j=-1;j<=1;j++) for(int i=-1;i<=1;i++){
-    ivec2 q=c+ivec2(i,j); uint k=cellAt(q);
-    vec2 lp=p.xz-(vec2(q)+.5);
-    if(k==1u||k==2u){ vec2 b=abs(lp)-.5; d=min(d,length(max(b,0.))+min(max(b.x,b.y),0.)); }
-    else if(k==3u) d=min(d,length(lp)-PR);
-  }
-  return d;
-}
-
-// Cheap soft shadow: sphere-trace the SDF towards the light, keep the
-// smallest h/t ratio as penumbra estimate.
-float softShadow(vec3 ro, vec3 rd, float maxT){
-  float res=1., t=.03;
-  for(int i=0;i<20;i++){
-    float h=sdWalls(ro+rd*t);
-    res=min(res,10.*h/t);
-    t+=clamp(h,.03,.3);
-    if(res<.01||t>maxT) break;
-  }
-  return clamp(res,0.,1.);
-}
-
-// ---- materials ---------------------------------------------------------------
 // Brick pattern on a wall face; returns albedo, writes mortar mask to m.
 vec3 brick(vec2 uv, float moss, out float m){
   vec2 s=vec2(4.,8.);                       // bricks per cell (u) and rows (v)
   vec2 b=uv*s; float row=floor(b.y);
   b.x+=mod(row,2.)*.5;
   vec2 id=floor(b), f=fract(b);
-  vec2 e=min(f,1.-f)/s*vec2(1.,1.);         // distance to joint in cell units
+  vec2 e=min(f,1.-f)/s;                     // distance to joint in cell units
   m=smoothstep(.006,.016,min(e.x*.5,e.y));
-  float h=hash12(id+floor(uv*.999)*17.);
-  vec3 c=mix(vec3(.36,.30,.25),vec3(.52,.43,.33),h)*(.75+.5*fbm(uv*9.));
+  float h=hash12(id+floor(uv*.999)*17.+uSeedOff);
+  vec3 c=mix(vec3(.36,.30,.25),vec3(.52,.43,.33),h)*(.75+.5*fbm(uv*9.+uSeedOff));
   c=mix(vec3(.12,.11,.10),c,m);
-  float g=smoothstep(.45,.75,fbm(uv*3.+3.)*moss+(1.-uv.y)*.25*moss);
+  float g=smoothstep(.45,.75,fbm(uv*3.+3.+uSeedOff)*moss+(1.-uv.y)*.25*moss);
   return mix(c,vec3(.13,.24,.08)*(.6+.6*fbm(uv*14.)),g*moss);
 }
 
-vec3 floorMat(vec2 p, out float m){
-  vec2 b=p*2.; vec2 id=floor(b), f=fract(b);
-  vec2 e=min(f,1.-f);
-  m=smoothstep(.02,.06,min(e.x,e.y));
-  float h=hash12(id);
-  vec3 c=mix(vec3(.28,.25,.22),vec3(.40,.36,.30),h)*(.7+.6*fbm(p*6.));
-  return mix(vec3(.08,.07,.06),c,m);
-}
-
-// ---- main ----------------------------------------------------------------------
 void main(){
   vec2 uv=(gl_FragCoord.xy*2.-uRes)/uRes.y;
-  float cy=cos(uLook.x), sy=sin(uLook.x), cp=cos(uLook.y), sp=sin(uLook.y);
-  vec3 f=vec3(cp*sy,sp,cp*cy);
-  vec3 r=vec3(-cy,0.,sy);   // right-hand side matches the top-down MAP drawing
-  vec3 u=cross(r,f);
-  vec3 ro=uCam, rd=normalize(f+.85*(uv.x*r+uv.y*u));
+  vec3 f,r,u; basis(f,r,u);
+  vec3 ro=uCam, rd=normalize(f+FOCAL*(uv.x*r+uv.y*u));
 
   // floor / ceiling planes, then walls (DDA stops at the plane distance)
   float tPlane = rd.y<0. ? -ro.y/rd.y : (CEIL-ro.y)/max(rd.y,1e-5);
@@ -199,7 +182,6 @@ void main(){
   else { t=tPlane; mat = rd.y<0.?0:1; n=vec3(0.,rd.y<0.?1.:-1.,0.); }
   vec3 p=ro+rd*t;
 
-  // albedo, roughness proxy, ambient occlusion
   vec3 alb; float mortar=1., spec=.15, ao=1.; vec3 emis=vec3(0);
   ivec2 cell=ivec2(floor(p.xz-n.xz*.01));
   if(mat==2){
@@ -211,9 +193,9 @@ void main(){
     alb=brick(vec2(a*.35,p.y),.3,mortar)*.9;
     ao=smoothstep(0.,.25,p.y)*.6+.4;
   } else if(mat==0){
-    alb=floorMat(p.xz,mortar);
-    float dw=sdWalls(p);
-    ao=clamp(dw*4.+.3,0.,1.);
+    vec4 fl=texture(uFloor,p.xz/uFloorTile);
+    alb=fl.rgb; mortar=fl.a;
+    ao=clamp(sdWalls(p)*4.+.3,0.,1.);
     spec=.35*mortar; // slightly wet flagstones
     if(cellAt(cell)==4u){ // exit rune
       vec2 q=p.xz-uExit.xz; float rr=length(q), an=atan(q.y,q.x);
@@ -229,212 +211,47 @@ void main(){
     ao=clamp(sdWalls(p)*3.+.4,0.,1.);
   }
 
-  // torch light: inverse-square-ish falloff, Lambert + Blinn, soft shadow
-  vec3 L=uTorch-p; float dl=length(L); vec3 l=L/dl;
-  float att=uFlick/(1.+dl*dl*5.);
-  float diff=max(dot(n,l),0.);
-  float sh=0.;
-  if(diff>0.&&att>.004) sh=softShadow(p+n*.015,l,dl-.05);
-  vec3 h=normalize(l-rd);
-  float sp_=pow(max(dot(n,h),0.),24.)*spec*mortar;
-  vec3 col=(alb*diff+sp_)*TORCH*att*sh*2.4;
-
-  // exit rune light (no shadow) so the goal is visible from afar
-  vec3 Le=uExit+vec3(0,.05,0)-p; float de=length(Le);
-  col+=alb*RUNE*max(dot(n,Le/de),0.)*.25/(1.+de*de*3.);
+  vec3 col=shade(p,n,rd,alb,spec*mortar);
   col+=alb*vec3(.02,.022,.03)*ao;   // cold ambient
   col*=mix(1.,ao,.7);
   col+=emis;
-
-  // distance fog, faintly warmed by the torch near the player
-  float fogAmt=1.-exp(-t*.28);
-  col=mix(col,FOG+TORCH*uFlick*.025/(1.+t*t),fogAmt);
-
-  // tone map, vignette, gamma, dither
-  col=col*(2.51*col+.03)/(col*(2.43*col+.59)+.14);
-  col*=1.-.35*dot(uv*.6,uv*.6);
-  col=pow(clamp(col,0.,1.),vec3(1./2.2));
-  col+=(hash12(gl_FragCoord.xy+fract(uTime)*91.)-.5)/255.;
-  fragColor=vec4(col,1);
-}`;
-
-// ---------------------------------------------------------------------------
-// WebGL2 setup
-// ---------------------------------------------------------------------------
-const canvas = document.getElementById('c');
-const hud = document.getElementById('hud');
-const gl = canvas.getContext('webgl2', { antialias: false, alpha: false, powerPreference: 'high-performance' });
-if (!gl) { hud.textContent = 'WebGL2 is not available in this browser.'; throw new Error('no webgl2'); }
-
-function compile(type, src) {
-  const s = gl.createShader(type);
-  gl.shaderSource(s, src); gl.compileShader(s);
-  if (!gl.getShaderParameter(s, gl.COMPILE_STATUS)) throw new Error(gl.getShaderInfoLog(s));
-  return s;
-}
-const prog = gl.createProgram();
-gl.attachShader(prog, compile(gl.VERTEX_SHADER, VS));
-gl.attachShader(prog, compile(gl.FRAGMENT_SHADER, FS));
-gl.linkProgram(prog);
-if (!gl.getProgramParameter(prog, gl.LINK_STATUS)) throw new Error(gl.getProgramInfoLog(prog));
-gl.useProgram(prog);
-gl.bindVertexArray(gl.createVertexArray());
-const U = {};
-for (const name of ['uRes', 'uTime', 'uCam', 'uLook', 'uTorch', 'uFlick', 'uExit', 'uMap', 'uMapSize'])
-  U[name] = gl.getUniformLocation(prog, name);
-
-// Map as an integer texture, fetched with texelFetch (no filtering).
-const tex = gl.createTexture();
-gl.bindTexture(gl.TEXTURE_2D, tex);
-gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1);
-gl.texImage2D(gl.TEXTURE_2D, 0, gl.R8UI, MW, MH, 0, gl.RED_INTEGER, gl.UNSIGNED_BYTE, cells);
-gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST);
-gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
-gl.uniform1i(U.uMap, 0);
-gl.uniform2i(U.uMapSize, MW, MH);
-gl.uniform3f(U.uExit, exitPos[0], 0, exitPos[1]);
-
-// ---------------------------------------------------------------------------
-// URL options: ?scale=0.5 (fixed render scale) or ?scale=auto (default),
-// ?x=&z=&yaw=&pitch= start pose (handy for screenshots).
-// ---------------------------------------------------------------------------
-const qs = new URLSearchParams(location.search);
-const num = (k, d) => { const v = parseFloat(qs.get(k)); return Number.isFinite(v) ? v : d; };
-const scaleParam = qs.get('scale') || 'auto';
-const autoScale = scaleParam === 'auto';
-let scale = autoScale ? 0.75 : Math.min(2, Math.max(0.1, num('scale', 1)));
-
-const player = { x: num('x', start[0]), z: num('z', start[1]), yaw: num('yaw', Math.PI / 2), pitch: num('pitch', 0), bob: 0 };
-const EYE = 0.5, RADIUS = 0.22, PILLAR = 0.17;
-
-function resize() {
-  const w = Math.max(16, Math.round(innerWidth * scale));
-  const h = Math.max(16, Math.round(innerHeight * scale));
-  if (canvas.width !== w || canvas.height !== h) { canvas.width = w; canvas.height = h; }
-  gl.viewport(0, 0, w, h);
-}
-addEventListener('resize', resize);
-resize();
-
-// ---------------------------------------------------------------------------
-// Input
-// ---------------------------------------------------------------------------
-const keys = new Set();
-let playing = false, won = false;
-const gate = document.getElementById('gate'), win = document.getElementById('win');
-addEventListener('keydown', (e) => { keys.add(e.code); if (e.code.startsWith('Arrow')) e.preventDefault(); });
-addEventListener('keyup', (e) => keys.delete(e.code));
-addEventListener('blur', () => keys.clear());
-function startPlay() {
-  gate.classList.add('hidden'); win.classList.add('hidden');
-  if (won) { won = false; player.x = start[0]; player.z = start[1]; player.yaw = Math.PI / 2; }
-  playing = true;
-  try { const r = canvas.requestPointerLock(); if (r && r.catch) r.catch(() => {}); } catch (_) { /* no pointer lock: arrows still work */ }
-}
-gate.addEventListener('click', startPlay);
-win.addEventListener('click', startPlay);
-canvas.addEventListener('click', () => { if (playing && document.pointerLockElement !== canvas) startPlay(); });
-addEventListener('mousemove', (e) => {
-  if (document.pointerLockElement !== canvas) return;
-  player.yaw -= e.movementX * 0.0025;
-  player.pitch = Math.max(-1.2, Math.min(1.2, player.pitch - e.movementY * 0.0025));
-});
-
-// Grid collision against the same map: circle vs wall AABB / pillar circle.
-function blocked(x, z) {
-  for (let cz = Math.floor(z - RADIUS); cz <= Math.floor(z + RADIUS); cz++)
-    for (let cx = Math.floor(x - RADIUS); cx <= Math.floor(x + RADIUS); cx++) {
-      const k = cellAt(cx, cz);
-      if (k === 1 || k === 2) {
-        const nx = Math.max(cx, Math.min(x, cx + 1)) - x, nz = Math.max(cz, Math.min(z, cz + 1)) - z;
-        if (nx * nx + nz * nz < RADIUS * RADIUS) return true;
-      } else if (k === 3) {
-        const dx = x - cx - 0.5, dz = z - cz - 0.5;
-        if (dx * dx + dz * dz < (RADIUS + PILLAR) ** 2) return true;
-      }
-    }
-  return false;
-}
-
-function update(dt) {
-  if (!playing || won) return;
-  const turn = (keys.has('ArrowRight') ? 1 : 0) - (keys.has('ArrowLeft') ? 1 : 0);
-  player.yaw -= turn * 2.2 * dt;
-  const fwd = (keys.has('KeyW') || keys.has('ArrowUp') ? 1 : 0) - (keys.has('KeyS') || keys.has('ArrowDown') ? 1 : 0);
-  const side = (keys.has('KeyD') ? 1 : 0) - (keys.has('KeyA') ? 1 : 0);
-  let len = Math.hypot(fwd, side);
-  if (!len) return;
-  const speed = (keys.has('ShiftLeft') || keys.has('ShiftRight') ? 2.6 : 1.5) * dt / len;
-  const s = Math.sin(player.yaw), c = Math.cos(player.yaw);
-  const dx = (s * fwd - c * side) * speed, dz = (c * fwd + s * side) * speed;
-  if (!blocked(player.x + dx, player.z)) player.x += dx;
-  if (!blocked(player.x, player.z + dz)) player.z += dz;
-  player.bob += dt * 9;
-  if (Math.floor(player.x) === Math.floor(exitPos[0]) && Math.floor(player.z) === Math.floor(exitPos[1])) {
-    won = true; playing = false; keys.clear();
-    if (document.exitPointerLock) document.exitPointerLock();
-    win.classList.remove('hidden');
-  }
-}
-
-// ---------------------------------------------------------------------------
-// Render loop + HUD
-// ---------------------------------------------------------------------------
-let fileSize = '…';
-fetch(location.href, { cache: 'no-store' }).then((r) => r.arrayBuffer())
-  .then((b) => { fileSize = b.byteLength + ' B'; })
-  .catch(() => { fileSize = '~' + new Blob([document.documentElement.outerHTML]).size + ' B'; });
-
-function render(t) {
-  const s = Math.sin(player.yaw), c = Math.cos(player.yaw);
-  const bob = Math.sin(player.bob) * 0.012;
-  // Torch held in the right hand, slightly ahead; stays inside the player radius.
-  const flick = 0.82 + 0.1 * Math.sin(t * 11.3) + 0.06 * Math.sin(t * 23.7 + 1.7) + 0.04 * Math.sin(t * 47.1);
-  gl.uniform2f(U.uRes, canvas.width, canvas.height);
-  gl.uniform1f(U.uTime, t);
-  gl.uniform3f(U.uCam, player.x, EYE + bob, player.z);
-  gl.uniform2f(U.uLook, player.yaw, player.pitch);
-  gl.uniform3f(U.uTorch, player.x + s * 0.12 - c * 0.12, EYE - 0.1 + bob * 1.5 + 0.01 * Math.sin(t * 17), player.z + c * 0.12 + s * 0.12);
-  gl.uniform1f(U.uFlick, flick);
-  gl.drawArrays(gl.TRIANGLES, 0, 3);
-}
-
-let last = performance.now(), acc = 0, frames = 0, fps = 0, ms = 0;
-const t0 = last;
-function frame(now) {
-  const dt = Math.min(0.1, (now - last) / 1000); last = now;
-  update(dt);
-  render((now - t0) / 1000);
-  frames++; acc += dt;
-  if (acc >= 0.5) {
-    fps = frames / acc; ms = 1000 * acc / frames; frames = 0; acc = 0;
-    if (autoScale) {
-      const prev = scale;
-      if (fps < 40) scale = Math.max(0.3, scale * 0.85);
-      else if (fps > 58) scale = Math.min(1, scale * 1.08);
-      if (prev !== scale) resize();
-    }
-    hud.textContent = `FPS ${fps.toFixed(1)}  ${ms.toFixed(1)} ms\n` +
-      `render ${canvas.width}x${canvas.height}  scale ${scale.toFixed(2)}${autoScale ? ' (auto)' : ''}\n` +
-      `index.html ${fileSize}\npos ${player.x.toFixed(2)}, ${player.z.toFixed(2)}`;
-  }
-  requestAnimationFrame(frame);
-}
-requestAnimationFrame(frame);
-
-// Test hook (used by scripts/smoke.mjs): state + a synchronous frame sample.
-window.dungeon = {
-  player, get fps() { return fps; }, get scale() { return scale; }, get fileSize() { return fileSize; }, blocked,
-  sample() {
-    render((performance.now() - t0) / 1000);
-    const w = canvas.width, h = canvas.height, px = new Uint8Array(w * h * 4);
-    gl.readPixels(0, 0, w, h, gl.RGBA, gl.UNSIGNED_BYTE, px);
-    let sum = 0, sum2 = 0, n = 0;
-    for (let i = 0; i < px.length; i += 16) { const l = (px[i] + px[i + 1] + px[i + 2]) / 3; sum += l; sum2 += l * l; n++; }
-    const mean = sum / n;
-    return { mean, std: Math.sqrt(Math.max(0, sum2 / n - mean * mean)), w, h };
-  },
-};
-</script>
+  fragColor=vec4(post(col,t),1);
+  gl_FragDepth=depthOf(t*dot(rd,f));
+}`,ge=`#version 300 es
+precision highp float;
+uniform vec2 uRes;
+uniform vec2 uLook;
+uniform vec3 uCam;
+uniform vec3 uDrone;   // world position
+uniform float uSpin;   // yaw of the drone
+uniform float uScale;
+in vec3 aPos; in vec3 aNrm; in vec2 aUv; in float aGlow;
+out vec3 vP; out vec3 vN; out vec2 vUv; out float vGlow;
+const float FOCAL = .85, NEAR = .02, FAR = 100.;
+void main(){
+  float c=cos(uSpin), s=sin(uSpin);
+  mat3 R=mat3(c,0,-s, 0,1,0, s,0,c);
+  vP=uDrone+R*aPos*uScale; vN=R*aNrm; vUv=aUv; vGlow=aGlow;
+  float cy=cos(uLook.x), sy=sin(uLook.x), cp=cos(uLook.y), sp=sin(uLook.y);
+  vec3 f=vec3(cp*sy,sp,cp*cy), r=vec3(-cy,0.,sy), u=cross(r,f);
+  vec3 v=vP-uCam; float z=dot(v,f);
+  // Same projection the world shader inverts: uv = (x, y) / (FOCAL * z).
+  gl_Position=vec4(dot(v,r)/(FOCAL*uRes.x/uRes.y), dot(v,u)/FOCAL, ((FAR+NEAR)*z-2.*FAR*NEAR)/(FAR-NEAR), z);
+}`,Ee=ve+`
+uniform sampler2D uMetal;
+in vec3 vP; in vec3 vN; in vec2 vUv; in float vGlow;
+out vec4 fragColor;
+void main(){
+  vec3 rd=normalize(vP-uCam);
+  vec3 n=normalize(vN); if(dot(n,rd)>0.) n=-n;   // two-sided blades
+  vec3 alb=texture(uMetal,vUv).rgb*vec3(.6,.75,1.1);
+  vec3 col=shade(vP,n,rd,alb,.6);
+  col+=alb*vec3(.02,.022,.03);
+  col+=EYE*(pow(vGlow,3.)*(2.5+.8*sin(uTime*5.))+.06);
+  fragColor=vec4(post(col,length(vP-uCam)),1);
+}`;function L(e){return()=>{e=e+1831565813|0;let t=Math.imul(e^e>>>15,1|e);return t=t+Math.imul(t^t>>>7,61|t)^t,((t^t>>>14)>>>0)/4294967296}}function M(e,t,r){let n=Math.imul(e,374761393)^Math.imul(t,668265263)^Math.imul(r,1274126177);return n=Math.imul(n^n>>>13,1274126177),((n^n>>>16)>>>0)/4294967296}var U=(e,t)=>t?(e%t+t)%t:e,be=e=>e*e*(3-2*e);function Ze(e,t,r,n=0){let a=Math.floor(e),i=Math.floor(t),c=be(e-a),l=be(t-i),h=U(a,n),u=U(a+1,n),s=U(i,n),m=U(i+1,n),p=M(h,s,r),b=M(u,s,r),v=M(h,m,r),x=M(u,m,r);return p+(b-p)*c+(v-p)*l+(p-b-v+x)*c*l}function X(e,t,r,n=5,a=0){let i=0,c=.5,l=0;for(let h=0;h<n;h++)i+=c*Ze(e,t,r+h*101,a),l+=c,c*=.5,e*=2,t*=2,a*=2;return i/l}function Re(e,t,r,n=0){let a=Math.floor(e),i=Math.floor(t),c=9,l=9,h=0;for(let u=-1;u<=1;u++)for(let s=-1;s<=1;s++){let m=a+s,p=i+u,b=U(m,n),v=U(p,n),x=m+.1+.8*M(b,v,r)-e,g=p+.1+.8*M(b,v,r+7)-t,y=Math.sqrt(x*x+g*g);y<c?(l=c,c=y,h=M(b,v,r+13)):y<l&&(l=y)}return[c,l,h]}function q(e){let t=2166136261,r=new Uint8Array(e.buffer,e.byteOffset,e.byteLength);for(let n=0;n<r.length;n++)t=Math.imul(t^r[n],16777619);return(t>>>0).toString(16)}var Q=(e,t,r)=>{let n=Math.min(1,Math.max(0,(r-e)/(t-e)));return n*n*(3-2*n)},P=(e,t,r)=>e+(t-e)*r,H=256,Ae=2;function Me(e,t=H){let r=new Uint8Array(t*t*4),n=6;for(let a=0;a<t;a++)for(let i=0;i<t;i++){let c=i/t*n,l=a/t*n,[h,u,s]=Re(c,l,e,n),m=Q(.03,.12,u-h),p=.7+.6*X(c*3,l*3,e+3,4,n*3),b=.85+.15*Q(0,.6,h),v=(a*t+i)*4,x=[P(.28,.4,s),P(.25,.36,s),P(.22,.3,s)],g=[.08,.07,.06];for(let y=0;y<3;y++)r[v+y]=Math.round(255*P(g[y],x[y]*p*b,m));r[v+3]=Math.round(255*m)}return r}var Y=128;function we(e,t=Y){let r=new Uint8Array(t*t*4),n=t/2,a=[0,1,2,3].map(c=>3+M(c,7,e)*1.5),i=[[10,10],[t-10,10],[10,t-10],[t-10,t-10]];for(let c=0;c<t;c++)for(let l=0;l<t;l++){let h=X(l*.02,c*.6,e,4),u=Q(.6,.75,X(l/24,c/24,e+9,4)),s=.16+h*.22,m=s*.97,p=s*1.06;s=P(s,.3,u),m=P(m,.12,u),p=P(p,.05,u);let v=Math.min(l,c,t-1-l,t-1-c,Math.abs(l-n),Math.abs(c-n))<1.5?.35:1,x=0;i.forEach(([y,w],T)=>{(l-y)**2+(c-w)**2<a[T]**2&&(x=1)});let g=(c*t+l)*4;r[g]=Math.round(255*(x?.6:s*v)),r[g+1]=Math.round(255*(x?.62:m*v)),r[g+2]=Math.round(255*(x?.66:p*v)),r[g+3]=255}return r}var ee=9;function Te(e){let t=L(e^53774),r=[],n=(s,m,p,b=[0,0,0])=>{let v=[m[0]-s[0],m[1]-s[1],m[2]-s[2]],x=[p[0]-s[0],p[1]-s[1],p[2]-s[2]],g=[v[1]*x[2]-v[2]*x[1],v[2]*x[0]-v[0]*x[2],v[0]*x[1]-v[1]*x[0]],y=Math.hypot(...g)||1;[s,m,p].forEach((w,T)=>r.push(w[0],w[1],w[2],g[0]/y,g[1]/y,g[2]/y,[0,1,.5][T],[0,0,1][T],b[T]))},a=.35+t()*.15,i=.2+t()*.1,c=()=>1+(t()-.5)*.35,l=[0,i*c(),0],h=[0,-i*c(),0],u=[];for(let s=0;s<6;s++){let m=s/6*Math.PI*2,p=a*c();u.push([Math.cos(m)*p,(t()-.5)*.06,Math.sin(m)*p])}for(let s=0;s<6;s++){let m=u[s],p=u[(s+1)%6];n(l,p,m),n(h,m,p,[1,0,0])}for(let s=0;s<4;s++){let m=s/4*Math.PI*2+Math.PI/4,p=.55+t()*.25,b=Math.cos(m),v=Math.sin(m),x=-v*.05,g=b*.05,y=[b*a*.8+x,0,v*a*.8+g],w=[b*a*.8-x,0,v*a*.8-g],T=[b*(a+p),.04,v*(a+p)];n(y,w,T),n(w,y,T)}return new Float32Array(r)}var d,F,te,j,$;function Se(e){if(d)return d.resume();let t=window.AudioContext||window.webkitAudioContext;if(!t)return Promise.resolve();d=new t,F=d.createGain(),F.gain.value=.4,F.connect(d.destination);let r=L(e^658704);te=d.createBuffer(1,d.sampleRate,d.sampleRate);let n=te.getChannelData(0);for(let a=0;a<n.length;a++)n[a]=r()*2-1;return j=L(e^22505),d.resume()}var re=()=>d?d.state:"off";function oe(e,t,r,n,a,i,c=1){e.gain.setValueAtTime(0,t),e.gain.linearRampToValueAtTime(c,t+r),e.gain.linearRampToValueAtTime(c*a,t+r+n),e.gain.linearRampToValueAtTime(0,t+r+n+i)}function Le(e){let t=d.createBufferSource();return t.buffer=te,t.loop=e,t}function Pe(){if(!d)return;let e=d.currentTime,t=Le(!1),r=d.createBiquadFilter(),n=d.createGain();r.type="lowpass",r.frequency.value=600+j()*400,oe(n,e,.003,.04,.2,.08,.9),t.connect(r),r.connect(n),n.connect(F),t.start(e,j()*.5,.2);let a=d.createOscillator(),i=d.createGain();a.frequency.setValueAtTime(100+j()*20,e),a.frequency.exponentialRampToValueAtTime(45,e+.1),oe(i,e,.002,.03,.3,.07,.6),a.connect(i),i.connect(F),a.start(e),a.stop(e+.2)}function Fe(){if(!d)return;let e=d.currentTime;[[523.25,0],[783.99,.08],[1046.5,.16]].forEach(([t,r])=>{let n=d.createOscillator(),a=d.createGain();n.type="sine",n.frequency.setValueAtTime(t*1.01,e+r),n.frequency.exponentialRampToValueAtTime(t,e+r+.3),oe(a,e+r,.01,.2,.5,1.2,.25),n.connect(a),a.connect(F),n.start(e+r),n.stop(e+r+1.6)})}function _e(e,t){if(!d)return;if(!$){let n=d.createGain(),a=d.createStereoPanner(),i=d.createOscillator(),c=d.createGain(),l=d.createOscillator(),h=d.createOscillator(),u=Le(!0),s=d.createBiquadFilter();l.type="sawtooth",l.frequency.value=55,h.type="square",h.frequency.value=55.7,s.type="lowpass",s.frequency.value=260,i.frequency.value=6,c.gain.value=50,i.connect(c),c.connect(s.frequency);let m=d.createGain();m.gain.value=.15,u.connect(m),m.connect(s),l.connect(s),h.connect(s),s.connect(n),n.connect(a),a.connect(F),n.gain.value=0,[l,h,i,u].forEach(p=>p.start()),$={g:n,p:a}}let r=d.currentTime;$.g.gain.setTargetAtTime(e,r,.1),$.p.pan.setTargetAtTime(Math.max(-1,Math.min(1,t)),r,.1)}var Ne=new URLSearchParams(location.search),N=(e,t)=>{let r=parseFloat(Ne.get(e));return Number.isFinite(r)?r:t},z=Math.trunc(N("seed",42))|0,Je=Ne.get("scale")||"auto",ae=Je==="auto",A=ae?.75:Math.min(2,Math.max(.1,N("scale",1))),E=document.getElementById("c"),qe=document.getElementById("hud"),o=E.getContext("webgl2",{antialias:!1,alpha:!1,depth:!0,powerPreference:"high-performance"});if(!o)throw qe.textContent="WebGL2 is not available in this browser.",new Error("no webgl2");function ke(e,t){let r=o.createShader(e);if(o.shaderSource(r,t),o.compileShader(r),!o.getShaderParameter(r,o.COMPILE_STATUS))throw new Error(o.getShaderInfoLog(r));return r}function Ge(e,t,r=[]){let n=o.createProgram();if(o.attachShader(n,ke(o.VERTEX_SHADER,e)),o.attachShader(n,ke(o.FRAGMENT_SHADER,t)),r.forEach((c,l)=>o.bindAttribLocation(n,l,c)),o.linkProgram(n),!o.getProgramParameter(n,o.LINK_STATUS))throw new Error(o.getProgramInfoLog(n));let a=o.getProgramParameter(n,o.ACTIVE_UNIFORMS),i={};for(let c=0;c<a;c++){let l=o.getActiveUniform(n,c).name;i[l]=o.getUniformLocation(n,l)}return{p:n,u:i}}var D=Ge(xe,ye),k=Ge(ge,Ee,["aPos","aNrm","aUv","aGlow"]),Qe=o.createVertexArray();function le(e,t,r,n,a,i,c,l,h){let u=o.createTexture();o.activeTexture(o.TEXTURE0+e),o.bindTexture(o.TEXTURE_2D,u),o.pixelStorei(o.UNPACK_ALIGNMENT,1),o.texImage2D(o.TEXTURE_2D,0,n,t,r,0,a,i,c);let s=l?o.REPEAT:o.CLAMP_TO_EDGE;o.texParameteri(o.TEXTURE_2D,o.TEXTURE_WRAP_S,s),o.texParameteri(o.TEXTURE_2D,o.TEXTURE_WRAP_T,s),h&&o.generateMipmap(o.TEXTURE_2D),o.texParameteri(o.TEXTURE_2D,o.TEXTURE_MIN_FILTER,h?o.LINEAR_MIPMAP_LINEAR:o.NEAREST),o.texParameteri(o.TEXTURE_2D,o.TEXTURE_MAG_FILTER,h?o.LINEAR:o.NEAREST)}le(0,S,O,o.R8UI,o.RED_INTEGER,o.UNSIGNED_BYTE,W,!1,!1);var Ve=Me(z),Be=we(z),fe=Te(z);le(1,H,H,o.RGBA8,o.RGBA,o.UNSIGNED_BYTE,Ve,!0,!0);le(2,Y,Y,o.RGBA8,o.RGBA,o.UNSIGNED_BYTE,Be,!1,!0);var We=o.createVertexArray();o.bindVertexArray(We);o.bindBuffer(o.ARRAY_BUFFER,o.createBuffer());o.bufferData(o.ARRAY_BUFFER,fe,o.STATIC_DRAW);[[3,0],[3,3],[2,6],[1,8]].forEach(([e,t],r)=>{o.enableVertexAttribArray(r),o.vertexAttribPointer(r,e,o.FLOAT,!1,ee*4,t*4)});var et=fe.length/ee,De=L(z),ze=[De()*100,De()*100];for(let{p:e,u:t}of[D,k])o.useProgram(e),o.uniform1i(t.uMap,0),o.uniform2i(t.uMapSize,S,O),o.uniform3f(t.uExit,C[0],0,C[1]);o.useProgram(D.p);o.uniform1i(D.u.uFloor,1);o.uniform1f(D.u.uFloorTile,Ae);o.uniform2f(D.u.uSeedOff,ze[0],ze[1]);o.useProgram(k.p);o.uniform1i(k.u.uMetal,2);o.uniform1f(k.u.uScale,.4);o.enable(o.DEPTH_TEST);var f={x:N("x",I[0]),z:N("z",I[1]),yaw:N("yaw",Math.PI/2),pitch:N("pitch",0),bob:0},Oe=.5,_=.22,tt=.17;function ue(){let e=Math.max(16,Math.round(innerWidth*A)),t=Math.max(16,Math.round(innerHeight*A));(E.width!==e||E.height!==t)&&(E.width=e,E.height=t),o.viewport(0,0,e,t)}addEventListener("resize",ue);ue();var R=new Set,B=!1,Z=!1,Xe=document.getElementById("gate"),me=document.getElementById("win");addEventListener("keydown",e=>{R.add(e.code),e.code.startsWith("Arrow")&&e.preventDefault()});addEventListener("keyup",e=>R.delete(e.code));addEventListener("blur",()=>R.clear());function de(){Xe.classList.add("hidden"),me.classList.add("hidden"),Z&&(Z=!1,f.x=I[0],f.z=I[1],f.yaw=Math.PI/2),B=!0,Se(z).catch(()=>{});try{let e=E.requestPointerLock();e&&e.catch&&e.catch(()=>{})}catch{}}Xe.addEventListener("click",de);me.addEventListener("click",de);E.addEventListener("click",()=>{B&&document.pointerLockElement!==E&&de()});addEventListener("mousemove",e=>{document.pointerLockElement===E&&(f.yaw-=e.movementX*.0025,f.pitch=Math.max(-1.2,Math.min(1.2,f.pitch-e.movementY*.0025)))});function ce(e,t){for(let r=Math.floor(t-_);r<=Math.floor(t+_);r++)for(let n=Math.floor(e-_);n<=Math.floor(e+_);n++){let a=he(n,r);if(a===1||a===2){let i=Math.max(n,Math.min(e,n+1))-e,c=Math.max(r,Math.min(t,r+1))-t;if(i*i+c*c<_*_)return!0}else if(a===3){let i=e-n-.5,c=t-r-.5;if(i*i+c*c<(_+tt)**2)return!0}}return!1}var ne=0;function ot(e){if(!B||Z)return;let t=(R.has("ArrowRight")?1:0)-(R.has("ArrowLeft")?1:0);f.yaw-=t*2.2*e;let r=(R.has("KeyW")||R.has("ArrowUp")?1:0)-(R.has("KeyS")||R.has("ArrowDown")?1:0),n=(R.has("KeyD")?1:0)-(R.has("KeyA")?1:0),a=Math.hypot(r,n);if(!a)return;let i=(R.has("ShiftLeft")||R.has("ShiftRight")?2.6:1.5)*e/a,c=Math.sin(f.yaw),l=Math.cos(f.yaw),h=(c*r-l*n)*i,u=(l*r+c*n)*i,s=f.x,m=f.z;ce(f.x+h,f.z)||(f.x+=h),ce(f.x,f.z+u)||(f.z+=u),ne+=Math.hypot(f.x-s,f.z-m),ne>.55&&(ne=0,Pe()),f.bob+=e*9,Math.floor(f.x)===Math.floor(C[0])&&Math.floor(f.z)===Math.floor(C[1])&&(Z=!0,B=!1,R.clear(),document.exitPointerLock&&document.exitPointerLock(),me.classList.remove("hidden"),Fe())}function He(e){let{z:t,x0:r,x1:n,y:a}=pe,i=(r+n)/2,c=(n-r)/2;return[i+c*Math.sin(e*.3),a+.04*Math.sin(e*1.3),t+.06*Math.sin(e*.9)]}function ie(e,t=!0){let r=Math.sin(f.yaw),n=Math.cos(f.yaw),a=Math.sin(f.bob)*.012,i=.82+.1*Math.sin(e*11.3)+.06*Math.sin(e*23.7+1.7)+.04*Math.sin(e*47.1),c=[f.x+r*.12-n*.12,Oe-.1+a*1.5+.01*Math.sin(e*17),f.z+n*.12+r*.12],l=He(e);for(let{p:h,u}of[D,k])o.useProgram(h),o.uniform2f(u.uRes,E.width,E.height),o.uniform1f(u.uTime,e),o.uniform3f(u.uCam,f.x,Oe+a,f.z),o.uniform2f(u.uLook,f.yaw,f.pitch),o.uniform3f(u.uTorch,...c),o.uniform1f(u.uFlick,i),o.uniform3f(u.uDrone,...l);return o.useProgram(D.p),o.bindVertexArray(Qe),o.depthFunc(o.ALWAYS),o.drawArrays(o.TRIANGLES,0,3),t&&(o.useProgram(k.p),o.uniform1f(k.u.uSpin,e*.8),o.bindVertexArray(We),o.depthFunc(o.LESS),o.drawArrays(o.TRIANGLES,0,et)),l}function rt(e){let t=e[0]-f.x,r=e[2]-f.z,n=Math.hypot(t,r)||1,a=(-Math.cos(f.yaw)*t+Math.sin(f.yaw)*r)/n;_e(B?.3/(1+n*n*.12):0,a*.8)}var Ye="23754 B",se=performance.now(),G=0,K=0,V=0,Ie=0,$e=se;function je(e){let t=Math.min(.1,(e-se)/1e3);if(se=e,ot(t),rt(ie((e-$e)/1e3)),K++,G+=t,G>=.5){if(V=K/G,Ie=1e3*G/K,K=0,G=0,ae){let r=A;V<40?A=Math.max(.3,A*.85):V>58&&(A=Math.min(1,A*1.08)),r!==A&&ue()}qe.textContent=`FPS ${V.toFixed(1)}  ${Ie.toFixed(1)} ms
+render ${E.width}x${E.height}  scale ${A.toFixed(2)}${ae?" (auto)":""}
+index.html ${Ye}  seed ${z}  audio ${re()}
+pos ${f.x.toFixed(2)}, ${f.z.toFixed(2)}`}requestAnimationFrame(je)}requestAnimationFrame(je);function Ce(){let e=E.width,t=E.height,r=new Uint8Array(e*t*4);return o.readPixels(0,0,e,t,o.RGBA,o.UNSIGNED_BYTE,r),r}function Ue(e){let t=0,r=0,n=0;for(let i=0;i<e.length;i+=16){let c=(e[i]+e[i+1]+e[i+2])/3;t+=c,r+=c*c,n++}let a=t/n;return{mean:a,std:Math.sqrt(Math.max(0,r/n-a*a)),w:E.width,h:E.height}}window.dungeon={player:f,seed:z,blocked:ce,dronePos:He,get fps(){return V},get scale(){return A},get fileSize(){return Ye},get audio(){return re()},hashes:()=>({floor:q(Ve),metal:q(Be),drone:q(fe)}),sample(){return ie((performance.now()-$e)/1e3),Ue(Ce())},frame(e,t=!0){let r=f.bob;f.bob=0,ie(e,t),f.bob=r;let n=Ce();return{hash:q(n),...Ue(n)}}};})();</script>
 </body>
 </html>
