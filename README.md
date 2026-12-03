@@ -63,7 +63,8 @@ src/gen/tex.js      flagstone floor (tileable Voronoi + fBm, mortar mask in alph
 src/gen/geo.js      seeded low-poly drone as a flat-shaded triangle soup
 src/gen/audio.js    footsteps, drone hum, alert, win chime, generated reverb: oscillators + seeded noise + ADSR
 src/gen/music.js    generative soundtrack with a look-ahead scheduler; tension follows the drone
-scripts/build.mjs   esbuild bundle -> index.html (and --check for CI)
+scripts/build.mjs   esbuild bundle -> index.html + PWA files (and --check for CI)
+scripts/pwa.mjs     manifest, service worker, icons (with a tiny PNG encoder)
 scripts/smoke.mjs   headless browser test     scripts/bench.mjs  frame-time benchmark
 scripts/shot.mjs    fixed-frame screenshot    scripts/chrome.mjs shared headless Chrome launcher
 scripts/audiolevel.mjs  master-bus loudness over time (calm vs hunted), to check the mix
@@ -109,10 +110,19 @@ byte size shown in the HUD is the same on every OS.
 FPS in headless SwiftShader (a CPU rasteriser) is much lower than on any real GPU. Use
 `bench.mjs` to compare builds on the same machine, not as absolute numbers.
 
+## Offline and installable
+
+The build also writes optional PWA files next to `index.html`: `manifest.webmanifest`, two icons
+(`icons/`, drawn in code and PNG-encoded by the build, so still no image assets) and `sw.js`, a
+service worker whose cache name follows the content hash of `index.html`. When the page is served
+over http(s), it registers them: the game can be installed ("Add to Home screen" / "Install app")
+and keeps working offline, every level included. From `file://` they are skipped, and
+`index.html` on its own stays fully playable.
+
 ## Hosting (GitHub Pages)
 
 `.github/workflows/ci.yml` runs the build check, unit tests and smoke test on every push and PR,
-then on `master` publishes `index.html` to GitHub Pages. One-time setup: **Settings → Pages →
+then on `master` publishes `index.html` and the PWA files to GitHub Pages. One-time setup: **Settings → Pages →
 Build and deployment → Source: GitHub Actions**. Any other static host works too: upload `index.html`.
 
 ## Scope
