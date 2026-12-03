@@ -8,13 +8,14 @@ const dz = (v) => (Math.abs(v) < DEAD ? 0 : (v - Math.sign(v) * DEAD) / (1 - DEA
 
 export function createInput(canvas, { onStart, isPlaying }) {
   const keys = new Set();
-  let lookX = 0, lookY = 0, torchPress = false, startPress = false;
+  let lookX = 0, lookY = 0, torchPress = false, startPress = false, musicPress = false;
 
   // --- keyboard + mouse ---------------------------------------------------
   addEventListener('keydown', (e) => {
     keys.add(e.code);
     if (e.code.startsWith('Arrow') || e.code === 'Space') e.preventDefault();
     if (e.code === 'KeyF' && !e.repeat) torchPress = true;
+    if (e.code === 'KeyM' && !e.repeat) musicPress = true;
   });
   addEventListener('keyup', (e) => keys.delete(e.code));
   addEventListener('blur', () => keys.clear());
@@ -116,8 +117,8 @@ color:#e8d9b8;font:600 12px ui-monospace,monospace;display:flex;align-items:cent
         if (pad.torch) torchPress = true;
         if (pad.start && !isPlaying()) startPress = true;
       }
-      const cmd = { fwd: Math.max(-1, Math.min(1, fwd)), side: Math.max(-1, Math.min(1, side)), turn, run, lookX, lookY, torch: torchPress };
-      lookX = lookY = 0; torchPress = false;
+      const cmd = { fwd: Math.max(-1, Math.min(1, fwd)), side: Math.max(-1, Math.min(1, side)), turn, run, lookX, lookY, torch: torchPress, music: musicPress };
+      lookX = lookY = 0; torchPress = musicPress = false;
       if (startPress) { startPress = false; onStart(); }
       return cmd;
     },

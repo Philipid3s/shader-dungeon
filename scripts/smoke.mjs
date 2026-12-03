@@ -65,6 +65,10 @@ try {
   await page.waitForFunction(() => window.dungeon.audio === 'running', null, { timeout: 5000 })
     .catch(() => problems.push('audio context did not start after the click'));
   log('audio:', await page.evaluate(() => window.dungeon.audio));
+  // the generated music (pad + reverb) must actually produce signal within a few seconds
+  await page.waitForFunction(() => window.dungeon.audioLevel() > 0.002, null, { timeout: 8000, polling: 200 })
+    .catch(() => problems.push('no audio signal from the music after starting'));
+  log('audio level (RMS):', (await page.evaluate(() => window.dungeon.audioLevel())).toFixed(4));
   await page.screenshot({ path: path.join(shots, '01-start.png') });
 
   // 2) walk forward into the first wall: must move, must not pass through
@@ -115,7 +119,8 @@ try {
   await page.waitForFunction(() => window.dungeon.state.caught, null, { timeout: 10000 })
     .catch(() => problems.push('drone did not catch a player standing still'));
   const caughtShown = await page.evaluate(() => !document.getElementById('caught').classList.contains('hidden'));
-  log('hunt: spotted, caught, overlay shown:', caughtShown);
+  log('hunt: spotted, caught, overlay shown:', caughtShown, 'music danger:', (await page.evaluate(() => window.dungeon.state.danger)).toFixed(2));
+  if (!((await page.evaluate(() => window.dungeon.state.danger)) > 0.1)) problems.push('music danger did not rise during the hunt');
   if (!caughtShown) problems.push('caught screen not shown');
   await page.click('#caught');
   const retry = await page.evaluate(() => ({ ...window.dungeon.state, p: { ...window.dungeon.player }, start: window.dungeon.level.start, mode: window.dungeon.drone.mode }));

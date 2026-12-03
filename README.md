@@ -17,7 +17,7 @@ in git history (`0c542f4`).
 - Play it at **https://philipid3s.github.io/shader-dungeon/**, or open `index.html` in any browser with
   WebGL2 (Chrome, Edge, Firefox, Safari 15+), on desktop or mobile.
 - Click to start (pointer lock, sound on). `WASD` move, mouse look, `←` `→` turn, `Shift` run,
-  `F` dim/light the torch.
+  `F` dim/light the torch, `M` music on/off.
 - **Touch:** drag on the left half for a virtual stick, drag on the right half to look, RUN and
   TORCH buttons. **Gamepad:** left stick move, right stick look, A or RT run, Y or X torch,
   Start or A to begin.
@@ -29,6 +29,9 @@ in git history (`0c542f4`).
   where it last saw you, then gives up. If it touches you, you restart the level. Its eye shows its
   state (blue patrol, amber search, red hunt), and its hum is stereo-panned, louder when close and
   higher-pitched while hunting. Dimming the torch hides you, but you can barely see.
+- **Generated soundtrack** (seeded key and mode): a slow pad walking a minor-mode progression,
+  sparse echoing bells, and a pulsing bass that fades in, with rising tempo, while the drone hunts
+  you. Everything, footsteps included, goes through a generated stone-room reverb.
 - Each level has a timer; best times per seed and level are kept in `localStorage`.
 
 | URL option | Effect |
@@ -58,10 +61,12 @@ src/gen/level.js    seeded level generator: maze + braiding + pillar halls + mos
 src/gen/util.js     mulberry32 PRNG, lattice hash, tileable value noise / fBm / Voronoi, FNV hash
 src/gen/tex.js      flagstone floor (tileable Voronoi + fBm, mortar mask in alpha), riveted metal
 src/gen/geo.js      seeded low-poly drone as a flat-shaded triangle soup
-src/gen/audio.js    footsteps, drone hum, win chime: oscillators + seeded noise + ADSR
+src/gen/audio.js    footsteps, drone hum, alert, win chime, generated reverb: oscillators + seeded noise + ADSR
+src/gen/music.js    generative soundtrack with a look-ahead scheduler; tension follows the drone
 scripts/build.mjs   esbuild bundle -> index.html (and --check for CI)
 scripts/smoke.mjs   headless browser test     scripts/bench.mjs  frame-time benchmark
 scripts/shot.mjs    fixed-frame screenshot    scripts/chrome.mjs shared headless Chrome launcher
+scripts/audiolevel.mjs  master-bus loudness over time (calm vs hunted), to check the mix
 test/*.test.mjs     Node unit tests: assets, levels (30 seed×level combos), path finding, drone AI
 ```
 

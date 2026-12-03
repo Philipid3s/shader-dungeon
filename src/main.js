@@ -9,7 +9,8 @@ import { floorTex, FLOOR_N, FLOOR_TILE, metalTex, METAL_N } from './gen/tex.js';
 import { drone as droneMesh, DRONE_STRIDE } from './gen/geo.js';
 import { bakeSdf } from './sdf.js';
 import { createInput } from './input.js';
-import { startAudio, audioState, footstep, chime, alert, setHum } from './gen/audio.js';
+import { startMusic, setDanger, toggleMusic, musicOn } from './gen/music.js';
+import { startAudio, audioState, audioLevel, footstep, chime, alert, setHum } from './gen/audio.js';
 
 // ---------------------------------------------------------------------------
 // URL options: ?level=N (0 = hand-made map, default; N >= 1 generated),
@@ -72,6 +73,7 @@ const player = { x: 0, z: 0, yaw: 0, pitch: 0, bob: 0, torchLit: true, running: 
 let L, bot1, mapTex, sdfTex, sdfMs = 0;
 let runTime = 0;        // seconds of play on this attempt
 let torchLevel = 1;     // eases towards 1 (lit) or 0.2 (dimmed)
+let danger = 0;         // music tension, eases towards the drone's threat level
 
 function loadLevel(n, pose = {}) {
   L = loadLevelData(seed, n);
@@ -113,7 +115,7 @@ function startPlay() {
   if (won) { won = false; loadLevel(L.n + 1); }
   if (caught) { caught = false; loadLevel(L.n); }
   playing = true;
-  startAudio(seed).catch(() => {});
+  startAudio(seed).then(() => startMusic(seed)).catch(() => {});
   if (!matchMedia('(pointer: coarse)').matches) {
     try { const r = canvas.requestPointerLock(); if (r && r.catch) r.catch(() => {}); } catch (_) { /* no pointer lock: arrows still work */ }
   }
@@ -161,6 +163,7 @@ function update(dt) {
   if (!playing || won) return;
   runTime += dt;
   if (cmd.torch) player.torchLit = !player.torchLit;
+  if (cmd.music) toggleMusic();
   player.yaw -= cmd.lookX + cmd.turn * 2.2 * dt;
   player.pitch = Math.max(-1.2, Math.min(1.2, player.pitch - cmd.lookY));
   const { fwd, side } = cmd, len = Math.hypot(fwd, side);
@@ -240,6 +243,9 @@ function frame(now) {
   const ev = updateDrone(bot1, L, dt, t, player, playing && !peaceful);
   if (ev === 'spotted') alert();
   if (ev === 'caught' && playing) { caught = true; endRun(caughtBox); }
+  // Music tension follows the drone: full while hunted, half while it searches.
+  danger += ((playing ? { hunt: 1, search: 0.5 }[bot1.mode] || 0 : 0) - danger) * Math.min(1, dt * 1.5);
+  setDanger(danger);
   render(t);
   hum();
   frames++; acc += dt;
@@ -256,7 +262,7 @@ function frame(now) {
       `index.html ${fileSize}  seed ${seed}  audio ${audioState()}\n` +
       `level ${L.n} (${L.MW}x${L.MH})  pos ${player.x.toFixed(2)}, ${player.z.toFixed(2)}
 ` +
-      `time ${runTime.toFixed(1)} s  torch ${player.torchLit ? 'lit' : 'dim'}  drone ${peaceful ? 'peaceful' : bot1.mode}`;
+      `time ${runTime.toFixed(1)} s  torch ${player.torchLit ? 'lit' : 'dim'}  drone ${peaceful ? 'peaceful' : bot1.mode}  music ${musicOn() ? 'on' : 'off'}`;
   }
   requestAnimationFrame(frame);
 }
@@ -278,10 +284,10 @@ window.dungeon = {
   player, seed, blocked,
   get level() { return { n: L.n, w: L.MW, h: L.MH, start: L.start, exit: L.exit, rows: L.rows }; },
   get drone() { return { x: bot1.x, y: bot1.y, z: bot1.z, mode: bot1.mode }; },
-  get state() { return { playing, won, caught, runTime }; },
+  get state() { return { playing, won, caught, runTime, danger }; },
   get sdfMs() { return sdfMs; },
   loadLevel, placeDrone: (x, z) => placeDrone(bot1, x, z), pause(v) { paused = v; },
-  get fps() { return fps; }, get scale() { return scale; }, get fileSize() { return fileSize; }, get audio() { return audioState(); },
+  get fps() { return fps; }, get scale() { return scale; }, get fileSize() { return fileSize; }, get audio() { return audioState(); }, audioLevel,
   hashes: () => ({ floor: fnv(floorPx), metal: fnv(metalPx), drone: fnv(droneVerts) }),
   sample() { render((performance.now() - t0) / 1000); return stats(readFrame()); },
   // Fixed-time render (no bob) for determinism / visibility checks.

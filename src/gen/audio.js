@@ -2,7 +2,7 @@
 // The AudioContext is created on the first user gesture (the "click to play" gate).
 import { mulberry32 } from './util.js';
 
-let ctx, master, noiseBuf, stepRnd, hum;
+let ctx, master, noiseBuf, stepRnd, hum, meter;
 
 export function startAudio(seed) {
   if (ctx) return ctx.resume();
@@ -10,6 +10,22 @@ export function startAudio(seed) {
   if (!AC) return Promise.resolve();
   ctx = new AC();
   master = ctx.createGain(); master.gain.value = 0.4; master.connect(ctx.destination);
+  // Stone-room reverb: a generated impulse response (seeded stereo noise with a
+  // 2.4 s exponential decay and a darker tail), fed by everything on the master bus.
+  const ir = ctx.createBuffer(2, Math.floor(ctx.sampleRate * 2.4), ctx.sampleRate), ri = mulberry32(seed ^ 0x7e7b);
+  for (let c = 0; c < 2; c++) {
+    const ch = ir.getChannelData(c);
+    let lp = 0;
+    for (let i = 0; i < ch.length; i++) {
+      const k = i / ch.length;
+      lp += (ri() * 2 - 1 - lp) * (0.6 - 0.45 * k);           // low-pass that closes over time
+      ch[i] = lp * Math.pow(1 - k, 3.2) * (i < ctx.sampleRate * 0.012 ? i / (ctx.sampleRate * 0.012) : 1);
+    }
+  }
+  const verb = ctx.createConvolver(), wet = ctx.createGain();
+  verb.buffer = ir; wet.gain.value = 0.55;
+  master.connect(verb); verb.connect(wet); wet.connect(ctx.destination);
+  meter = ctx.createAnalyser(); meter.fftSize = 2048; master.connect(meter);
   const r = mulberry32(seed ^ 0xa0d10);
   noiseBuf = ctx.createBuffer(1, ctx.sampleRate, ctx.sampleRate);
   const d = noiseBuf.getChannelData(0);
@@ -18,9 +34,17 @@ export function startAudio(seed) {
   return ctx.resume();
 }
 export const audioState = () => (ctx ? ctx.state : 'off');
+export const audioGraph = () => (ctx ? { ctx, master } : null);
+// RMS level of the master bus right now (used by the smoke test to hear the music).
+export function audioLevel() {
+  if (!meter) return 0;
+  const a = new Float32Array(meter.fftSize); meter.getFloatTimeDomainData(a);
+  let s = 0; for (const v of a) s += v * v;
+  return Math.sqrt(s / a.length);
+}
 
 // ADSR on a gain node, times in seconds
-function env(g, t, a, dcy, s, rel, peak = 1) {
+export function env(g, t, a, dcy, s, rel, peak = 1) {
   g.gain.setValueAtTime(0, t);
   g.gain.linearRampToValueAtTime(peak, t + a);
   g.gain.linearRampToValueAtTime(peak * s, t + a + dcy);
