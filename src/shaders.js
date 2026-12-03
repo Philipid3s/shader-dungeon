@@ -50,28 +50,20 @@ uint cellAt(ivec2 c){
   return texelFetch(uMap,c,0).r;
 }
 
-// SDF of the grid: boxes / pillars in the 3x3 neighbourhood. Walls are full
-// height, so a 2D distance in xz is exact for them.
-float sdWalls(vec3 p){
-  ivec2 c=ivec2(floor(p.xz)); float d=1e3;
-  for(int j=-1;j<=1;j++) for(int i=-1;i<=1;i++){
-    ivec2 q=c+ivec2(i,j); uint k=cellAt(q);
-    vec2 lp=p.xz-(vec2(q)+.5);
-    if(k==1u||k==2u){ vec2 b=abs(lp)-.5; d=min(d,length(max(b,0.))+min(max(b.x,b.y),0.)); }
-    else if(k==3u) d=min(d,length(lp)-PR);
-  }
-  return d;
-}
+// SDF of the walls and pillars in xz (walls are full height, so 2D is exact),
+// baked per level by src/sdf.js into an R16F texture: one bilinear fetch.
+uniform sampler2D uSdf;
+float sdWalls(vec3 p){ return texture(uSdf,p.xz/vec2(uMapSize)).r; }
 
-// Cheap soft shadow: sphere-trace the SDF towards the light, keep the smallest
-// h/t ratio as penumbra estimate. Steps are capped below one cell, so the 3x3
-// neighbourhood in sdWalls is enough not to skip a wall.
+// Soft shadow: sphere-trace the SDF towards the light, keep the smallest h/t
+// ratio as penumbra estimate. The baked distances are exact up to 2.5 cells,
+// so steps can be as long as the distance itself (capped at 1 cell).
 float softShadow(vec3 ro, vec3 rd, float maxT){
-  float res=1., t=.03;
-  for(int i=0;i<20;i++){
+  float res=1., t=.04;
+  for(int i=0;i<16;i++){
     float h=sdWalls(ro+rd*t);
     res=min(res,10.*h/t);
-    t+=clamp(h,.03,.3);
+    t+=clamp(h,.04,1.);
     if(res<.01||t>maxT) break;
   }
   return clamp(res,0.,1.);

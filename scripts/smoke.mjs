@@ -12,7 +12,7 @@
  *
  * Env: CHROME=/path/to/chrome (else auto-detected), SMOKE_SCALE (default 0.5), SMOKE_PORT (8765)
  */
-import { chromium } from 'playwright-core';
+import { launch } from './chrome.mjs';
 import { createServer } from 'node:http';
 import { existsSync, mkdirSync, readFileSync, statSync } from 'node:fs';
 import path from 'node:path';
@@ -38,29 +38,10 @@ const server = createServer((req, res) => {
 });
 await new Promise((r) => server.listen(port, '127.0.0.1', r));
 
-function findChrome() {
-  if (process.env.CHROME) return process.env.CHROME;
-  const pf = process.env.PROGRAMFILES || 'C:\\Program Files', pf86 = process.env['PROGRAMFILES(X86)'] || 'C:\\Program Files (x86)';
-  const local = process.env.LOCALAPPDATA || '';
-  const cands = {
-    win32: [`${pf}\\Google\\Chrome\\Application\\chrome.exe`, `${pf86}\\Google\\Chrome\\Application\\chrome.exe`,
-      `${local}\\Google\\Chrome\\Application\\chrome.exe`, `${pf86}\\Microsoft\\Edge\\Application\\msedge.exe`, `${pf}\\Microsoft\\Edge\\Application\\msedge.exe`],
-    darwin: ['/Applications/Google Chrome.app/Contents/MacOS/Google Chrome', '/Applications/Chromium.app/Contents/MacOS/Chromium'],
-    linux: ['/usr/bin/google-chrome', '/usr/bin/google-chrome-stable', '/usr/bin/chromium', '/usr/bin/chromium-browser'],
-  }[process.platform] || [];
-  const hit = cands.find((p) => existsSync(p));
-  if (!hit) { console.error('No Chrome/Edge found. Set CHROME=/path/to/chrome.'); process.exit(1); }
-  return hit;
-}
-
 const problems = [];
 let browser;
 try {
-  browser = await chromium.launch({
-    executablePath: findChrome(), headless: true,
-    args: ['--no-sandbox', '--disable-dev-shm-usage', '--use-gl=angle', '--use-angle=swiftshader',
-      '--ignore-gpu-blocklist', '--enable-unsafe-swiftshader'],
-  });
+  browser = await launch();
   const page = await browser.newPage({ viewport: { width: 960, height: 540 } });
   page.on('pageerror', (e) => problems.push(`pageerror: ${e}`));
   page.on('console', (m) => { if (m.type() === 'error' && !/favicon/i.test(m.text())) problems.push(`console.error: ${m.text()}`); });

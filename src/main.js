@@ -5,6 +5,7 @@ import { WORLD_VS, WORLD_FS, DRONE_VS, DRONE_FS } from './shaders.js';
 import { mulberry32, fnv } from './gen/util.js';
 import { floorTex, FLOOR_N, FLOOR_TILE, metalTex, METAL_N } from './gen/tex.js';
 import { drone, DRONE_STRIDE } from './gen/geo.js';
+import { bakeSdf } from './sdf.js';
 import { startAudio, audioState, footstep, chime, setHum } from './gen/audio.js';
 
 // ---------------------------------------------------------------------------
@@ -50,7 +51,8 @@ const worldVao = gl.createVertexArray();
 // ---------------------------------------------------------------------------
 // Seeded assets -> GPU
 // ---------------------------------------------------------------------------
-function texture(unit, w, h, internal, format, type, data, repeat, mips) {
+// filter: 0 nearest, 1 linear, 2 trilinear with mipmaps
+function texture(unit, w, h, internal, format, type, data, repeat, filter) {
   const t = gl.createTexture();
   gl.activeTexture(gl.TEXTURE0 + unit);
   gl.bindTexture(gl.TEXTURE_2D, t);
@@ -59,15 +61,19 @@ function texture(unit, w, h, internal, format, type, data, repeat, mips) {
   const wrap = repeat ? gl.REPEAT : gl.CLAMP_TO_EDGE;
   gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, wrap);
   gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, wrap);
-  if (mips) gl.generateMipmap(gl.TEXTURE_2D);
-  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, mips ? gl.LINEAR_MIPMAP_LINEAR : gl.NEAREST);
-  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, mips ? gl.LINEAR : gl.NEAREST);
+  if (filter === 2) gl.generateMipmap(gl.TEXTURE_2D);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, [gl.NEAREST, gl.LINEAR, gl.LINEAR_MIPMAP_LINEAR][filter]);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, filter ? gl.LINEAR : gl.NEAREST);
 }
-// unit 0: map (integer texture, texelFetch), 1: floor, 2: metal
-texture(0, MW, MH, gl.R8UI, gl.RED_INTEGER, gl.UNSIGNED_BYTE, cells, false, false);
+// unit 0: map (integer texture, texelFetch), 1: floor, 2: metal, 3: baked wall SDF
+texture(0, MW, MH, gl.R8UI, gl.RED_INTEGER, gl.UNSIGNED_BYTE, cells, false, 0);
 const floorPx = floorTex(seed), metalPx = metalTex(seed), droneVerts = drone(seed);
-texture(1, FLOOR_N, FLOOR_N, gl.RGBA8, gl.RGBA, gl.UNSIGNED_BYTE, floorPx, true, true);
-texture(2, METAL_N, METAL_N, gl.RGBA8, gl.RGBA, gl.UNSIGNED_BYTE, metalPx, false, true);
+texture(1, FLOOR_N, FLOOR_N, gl.RGBA8, gl.RGBA, gl.UNSIGNED_BYTE, floorPx, true, 2);
+texture(2, METAL_N, METAL_N, gl.RGBA8, gl.RGBA, gl.UNSIGNED_BYTE, metalPx, false, 2);
+const tSdf = performance.now();
+const sdf = bakeSdf(cellAt, MW, MH, 0.17);
+texture(3, sdf.W, sdf.H, gl.R16F, gl.RED, gl.FLOAT, sdf.data, false, 1);
+const sdfMs = performance.now() - tSdf;
 
 const droneVao = gl.createVertexArray();
 gl.bindVertexArray(droneVao);
@@ -84,6 +90,7 @@ const seedOff = [seedRnd() * 100, seedRnd() * 100];
 for (const { p, u } of [world, bot]) {
   gl.useProgram(p);
   gl.uniform1i(u.uMap, 0);
+  gl.uniform1i(u.uSdf, 3);
   gl.uniform2i(u.uMapSize, MW, MH);
   gl.uniform3f(u.uExit, exitPos[0], 0, exitPos[1]);
 }
@@ -226,7 +233,9 @@ const fileSize = typeof __SIZE__ !== 'undefined' ? __SIZE__ : 'dev build';
 
 let last = performance.now(), acc = 0, frames = 0, fps = 0, ms = 0;
 const t0 = last;
+let paused = false; // test hook: stop the live loop so a fixed frame stays on screen
 function frame(now) {
+  if (paused) { last = now; requestAnimationFrame(frame); return; }
   const dt = Math.min(0.1, (now - last) / 1000); last = now;
   update(dt);
   hum(render((now - t0) / 1000));
@@ -260,7 +269,7 @@ function stats(px) {
   return { mean, std: Math.sqrt(Math.max(0, sum2 / n - mean * mean)), w: canvas.width, h: canvas.height };
 }
 window.dungeon = {
-  player, seed, blocked, dronePos,
+  player, seed, blocked, dronePos, sdfMs, pause(v) { paused = v; },
   get fps() { return fps; }, get scale() { return scale; }, get fileSize() { return fileSize; }, get audio() { return audioState(); },
   hashes: () => ({ floor: fnv(floorPx), metal: fnv(metalPx), drone: fnv(droneVerts) }),
   sample() { render((performance.now() - t0) / 1000); return stats(readFrame()); },
