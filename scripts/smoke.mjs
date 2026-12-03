@@ -89,19 +89,21 @@ try {
     await page.screenshot({ path: path.join(shots, `${name}.png`) });
   }
 
-  // 5) drone: drawn when in view, hidden by the depth written by the world pass
-  await open('&x=11.5&z=13.5&yaw=1.57'); await hideGate();
+  // 5) drone: drawn when in view, hidden by the depth written by the world pass.
+  //    The game loop is paused and the drone parked in the pillar hall so frames are reproducible.
+  const park = () => page.evaluate(() => { window.dungeon.pause(true); window.dungeon.placeDrone(14.5, 13.5); });
+  await open('&x=11.5&z=13.5&yaw=1.57'); await hideGate(); await park();
   const vis = await page.evaluate(() => [window.dungeon.frame(0, true).hash, window.dungeon.frame(0, false).hash]);
   log('drone in view changes the frame:', vis[0] !== vis[1]);
   if (vis[0] === vis[1]) problems.push('drone not visible in the pillar hall');
-  await open('&x=7.5&z=13.5&yaw=1.57'); await hideGate();     // wall at x=8 between player and drone
+  await open('&x=7.5&z=13.5&yaw=1.57'); await hideGate(); await park(); // wall at x=8 between player and drone
   const occ = await page.evaluate(() => [window.dungeon.frame(0, true).hash, window.dungeon.frame(0, false).hash]);
   log('drone behind a wall is hidden:', occ[0] === occ[1]);
   if (occ[0] !== occ[1]) problems.push('drone drawn through a wall (depth integration broken)');
 
   // 6) seeds: deterministic assets + frame, and the seed really changes them
   const shot = async (seed) => {
-    await open(`&seed=${seed}&x=11.5&z=13.5&yaw=1.57&pitch=-0.3`); await hideGate();
+    await open(`&seed=${seed}&x=11.5&z=13.5&yaw=1.57&pitch=-0.3`); await hideGate(); await park();
     return page.evaluate(() => ({ frame: window.dungeon.frame(1).hash, assets: window.dungeon.hashes(), seed: window.dungeon.seed }));
   };
   const a1 = await shot(42), a2 = await shot(42), b = await shot(7), z0 = await shot(0);
@@ -119,8 +121,23 @@ try {
   log('exit reached -> win screen:', won);
   if (!won) problems.push('win screen not shown after walking onto the exit');
   await page.screenshot({ path: path.join(shots, '06-win.png') });
+  await page.click('#win');
+  const next = await page.evaluate(() => ({ n: window.dungeon.level.n, url: location.search, p: { ...window.dungeon.player }, start: window.dungeon.level.start }));
+  log('after win -> level', next.n, next.url);
+  if (next.n !== 1 || !/level=1/.test(next.url)) problems.push(`win did not advance to level 1: ${JSON.stringify(next)}`);
+  if (next.p.x !== next.start[0] || next.p.z !== next.start[1]) problems.push('player not at the start of the new level');
 
-  // 8) FPS after a few seconds at the fixed scale, HUD size == disk size
+  // 8) generated levels: load, render, walk from the start without errors
+  for (const n of [1, 5]) {
+    await open(`&level=${n}`); await hideGate();
+    const s = await page.evaluate(() => ({ ...window.dungeon.sample(), level: window.dungeon.level.n, w: window.dungeon.level.w, sdfMs: window.dungeon.sdfMs }));
+    log(`level ${n}:`, JSON.stringify(s));
+    if (s.level !== n) problems.push(`?level=${n} loaded level ${s.level}`);
+    if (s.mean < 3 || s.std < 2) problems.push(`frame looks blank at the start of level ${n}`);
+    await page.screenshot({ path: path.join(shots, `07-level${n}.png`) });
+  }
+
+  // 9) FPS after a few seconds at the fixed scale, HUD size == disk size
   await open('&x=11.5&z=13.5&yaw=1.57');
   await sleep(4000);
   const hud = await page.evaluate(() => document.getElementById('hud').textContent);

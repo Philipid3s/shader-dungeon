@@ -24,6 +24,7 @@ const float CEIL = 1.0;   // ceiling height (cells are 1x1)
 const float PR = 0.17;    // pillar radius
 const float FOCAL = .85;  // ray spread: rd = f + FOCAL*(uv.x*r + uv.y*u)
 const float NEAR = .02, FAR = 100.;
+const float MAX_VIEW = 26.; // fog makes anything farther invisible: stop the DDA there
 const vec3 TORCH = vec3(1.0, 0.55, 0.22);
 const vec3 RUNE = vec3(0.25, 0.9, 0.8);
 const vec3 EYE = vec3(0.3, 0.6, 1.0);
@@ -56,7 +57,7 @@ uniform sampler2D uSdf;
 float sdWalls(vec3 p){ return texture(uSdf,p.xz/vec2(uMapSize)).r; }
 
 // Soft shadow: sphere-trace the SDF towards the light, keep the smallest h/t
-// ratio as penumbra estimate. The baked distances are exact up to 2.5 cells,
+// ratio as penumbra estimate. The baked distances are exact up to 1.5 cells,
 // so steps can be as long as the distance itself (capped at 1 cell).
 float softShadow(vec3 ro, vec3 rd, float maxT){
   float res=1., t=.04;
@@ -116,7 +117,8 @@ float traceGrid(vec3 ro, vec3 rd, float tMax, out vec3 n, out uint kind){
   vec2 tDelta = abs(1./d);
   vec2 tSide = (vec2(c) + max(vec2(st),0.) - p) / d;
   float t = 0.; vec2 nn = vec2(0);
-  for(int i=0;i<96;i++){
+  tMax=min(tMax,MAX_VIEW);
+  for(int i=0;i<128;i++){
     uint k = cellAt(c);
     if(k==1u||k==2u){ if(i>0){ n=vec3(nn.x,0,nn.y); kind=k; return t; } }
     else if(k==3u){

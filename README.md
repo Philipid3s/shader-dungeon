@@ -16,12 +16,14 @@ in git history (`0c542f4`).
 
 - Open `index.html` in a desktop browser with WebGL2 (Chrome, Edge, Firefox, Safari 15+).
 - Click to start (pointer lock, sound on). `WASD` move, mouse look, `←` `→` turn, `Shift` run.
-- Goal: find the glowing rune (exit) in the far corner. A drone patrols the pillar hall: follow
-  its hum (stereo-panned, louder when close).
+- Goal: find the glowing rune (exit). Each exit leads to the next level: level 0 is the hand-made
+  map, then levels are generated from the seed and grow up to 41×39 cells. A drone wanders the
+  corridors: listen for its hum (stereo-panned, louder when close).
 
 | URL option | Effect |
 | --- | --- |
-| `?seed=N` (default 42) | seed for all generated assets: floor stones, brick tint, drone metal, drone shape, footstep sounds |
+| `?level=N` (default 0) | 0 = hand-made map; N ≥ 1 = generated level (maze, loops, pillar halls, moss), larger as N grows |
+| `?seed=N` (default 42) | seed for everything generated: levels, floor stones, brick tint, drone metal and shape, drone route, footsteps |
 | `?scale=auto` (default) | adaptive render resolution (0.3–1.0) targeting ~40–60 FPS |
 | `?scale=0.5` | fixed render scale (0.1–2); the canvas is upscaled with nearest filtering |
 | `?x=11.5&z=13.5&yaw=1.57&pitch=0` | start pose (useful for comparable screenshots) |
@@ -33,16 +35,21 @@ the seed and the audio state.
 
 ```
 src/template.html   markup + CSS; the bundled script is inlined here
-src/main.js         input, collisions, WebGL2 setup, two-pass render loop, HUD, test hook
+src/main.js         input, collisions, level loading, two-pass render loop, HUD, test hook
 src/shaders.js      GLSL: shared chunk + world (fullscreen) and drone (raster) programs
-src/map.js          the level as a string grid, drone patrol path
+src/map.js          hand-made level 0, level loading, BFS path finding
+src/drone.js        drone movement along BFS paths between seeded waypoints
+src/sdf.js          bakes the level's 2D wall distance field (shadows, AO) per level
+src/gpu.js          WebGL2 program/texture helpers
+src/gen/level.js    seeded level generator: maze + braiding + pillar halls + moss, exit = farthest cell
 src/gen/util.js     mulberry32 PRNG, lattice hash, tileable value noise / fBm / Voronoi, FNV hash
 src/gen/tex.js      flagstone floor (tileable Voronoi + fBm, mortar mask in alpha), riveted metal
 src/gen/geo.js      seeded low-poly drone as a flat-shaded triangle soup
 src/gen/audio.js    footsteps, drone hum, win chime: oscillators + seeded noise + ADSR
 scripts/build.mjs   esbuild bundle -> index.html (and --check for CI)
 scripts/smoke.mjs   headless browser test     scripts/bench.mjs  frame-time benchmark
-test/gen.test.mjs   Node unit tests for the generators
+scripts/shot.mjs    fixed-frame screenshot    scripts/chrome.mjs shared headless Chrome launcher
+test/*.test.mjs     Node unit tests: assets, levels (30 seed×level combos), path finding
 ```
 
 `index.html` is a **built file that is committed**, so the repo can be served as is. Edit `src/`,
@@ -54,10 +61,11 @@ Two passes per frame, sharing one GLSL chunk (camera, grid SDF, shadows, lightin
 
 1. **World pass**: one fullscreen triangle. Per pixel: camera ray → analytic floor/ceiling
    planes → `traceGrid()`, a DDA walk over the map (stored as an `R8UI` texture), with an exact
-   ray/circle test for pillars. Materials: procedural brick and moss (in-shader, hash offset by the
+   ray/circle test for pillars, stopped at 26 units (fog hides anything farther). Materials: procedural brick and moss (in-shader, hash offset by the
    seed), the seeded flagstone **texture** on the floor (mipmapped, repeat-wrapped), beamed ceiling,
-   animated exit rune. Lighting: a flickering torch with **soft shadows** (sphere tracing a 3×3-cell
-   SDF), plus unshadowed rune and drone-eye lights and contact AO. Then fog, ACES tone map,
+   animated exit rune. Lighting: a flickering torch with **soft shadows** (sphere tracing the wall
+   SDF, **baked per level** into an R16F texture: one bilinear fetch per step, about 2× faster than
+   evaluating the cells in the shader), plus unshadowed rune and drone-eye lights and contact AO. Then fog, ACES tone map,
    vignette, gamma and dither. The pass **writes `gl_FragDepth`** using the same projection as pass 2.
 2. **Drone pass**: the seeded mesh, rasterised with a normal depth test, so walls and pillars
    correctly hide it. It is lit by the same torch, with shadows and fog, and textured with the seeded metal.
@@ -69,8 +77,8 @@ The map strings also drive circle-vs-cell collisions in JS, so what you see is w
 ```
 npm ci
 npm run build    # src/ -> index.html (fails over 50 KB)
-npm test         # generator unit tests (determinism, tiling, mesh sanity), plain Node
-npm run smoke    # headless Chrome/Edge: play-through, drone visibility/occlusion, seeds, HUD size
+npm test         # unit tests (assets, level generator, path finding), plain Node
+npm run smoke    # headless Chrome/Edge: play-through, next level, generated levels, drone occlusion, seeds, HUD size
 node scripts/bench.mjs [a.html b.html]   # compare frame times of builds
 ```
 
@@ -90,8 +98,8 @@ Build and deployment → Source: GitHub Actions**. Any other static host works t
 
 ## Scope
 
-In: hand-written grid map, DDA-traced walls, torch light with flicker and soft shadows, fog, seeded
+In: hand-made level 0 plus endless seeded levels, DDA-traced walls, torch light with flicker and soft shadows, fog, seeded
 procedural textures, mesh and audio, a patrolling drone (ambient, harmless), WASD + mouse with grid
 collisions, adaptive resolution, FPS and size HUD.
 
-Out for now: combat, inventory, procedurally generated levels, WebGPU, touch controls.
+Out for now: combat, inventory, WebGPU.
